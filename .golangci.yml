@@ -1,0 +1,159 @@
+# golangci-lint v2 configuration, taken from the go-gates kit default.
+version: "2"
+
+run:
+    allow-parallel-runners: true
+    allow-serial-runners: true
+
+output:
+    formats:
+        text:
+            path: stdout
+
+linters:
+    enable:
+        - bodyclose
+        - decorder
+        - goconst
+        - gocyclo
+        - misspell
+        - nakedret
+        - revive
+        - staticcheck
+        - unconvert
+        - unparam
+        # Added by the kit so the rules the go-* skills state as enforced stay enforced.
+        - errorlint
+        - forcetypeassert
+        - gochecknoglobals
+        - gochecknoinits
+        - gosec
+        - predeclared
+        - testifylint
+        - thelper
+        # Replace the shell checks for file names, exits outside main, pointer helpers, background
+        # contexts and time.Sleep in tests. modernize and usetesting follow the go.mod version.
+        - forbidigo
+        - modernize
+        - noctx
+        - usetesting
+    settings:
+        forbidigo:
+            forbid:
+                - pattern: ^time\.Sleep$
+                  msg: time.Sleep in a unit test; use a signal or an injected clock
+        usetesting:
+            context-background: true
+            context-todo: true
+        decorder:
+            dec-order:
+                - const
+                - var
+                - type
+                - func
+            ignore-underscore-vars: false
+            disable-dec-num-check: true
+            disable-type-dec-num-check: true
+            disable-const-dec-num-check: true
+            disable-var-dec-num-check: true
+            disable-dec-order-check: false
+            disable-init-func-first-check: false
+        revive:
+            severity: error
+            enable-all-rules: true
+            rules:
+                - name: argument-limit
+                  arguments:
+                      - 10
+                  disabled: false
+                  exclude:
+                      - '**/*_test.go'
+                - name: function-result-limit
+                  arguments:
+                      - 3
+                  disabled: false
+                  exclude:
+                      - '**/*_test.go'
+                - name: function-length
+                  disabled: false
+                  exclude:
+                      - '**/*_test.go'
+                - name: cognitive-complexity
+                  arguments:
+                      - 15
+                  disabled: false
+                  exclude:
+                      - '**/*_test.go'
+                - name: error-strings
+                  disabled: true
+                - name: add-constant
+                  arguments:
+                      - allowInts: 0,1,2,3
+                        allowStrs: '""'
+                        ignoreFuncs: os\.*,fmt\.*,make
+                        maxLitCount: "2"
+                  disabled: true
+                  exclude:
+                      - '**/*_test.go'
+                - name: exported
+                  disabled: true
+                - name: line-length-limit
+                  disabled: true
+                - name: comment-spacings
+                  disabled: true
+                - name: flag-parameter
+                  disabled: true
+                - name: get-return
+                  disabled: true
+                - name: package-comments
+                  disabled: true
+                - name: unchecked-type-assertion
+                  disabled: true
+                - name: import-alias-naming
+                  disabled: true
+                - name: max-public-structs
+                  disabled: true
+                - name: cyclomatic
+                  arguments:
+                      - 15
+                  disabled: false
+                  exclude:
+                      - '**/*_test.go'
+                - name: nested-structs
+                  disabled: true
+                - name: filename-format
+                  arguments:
+                      - ^[a-z0-9]+(_test)?\.go$
+    exclusions:
+        generated: lax
+        rules:
+            - path-except: _test\.go
+              linters:
+                  - forbidigo
+            - path: _test\.go
+              linters:
+                  - gochecknoglobals
+                  - gosec
+                  - goconst
+        paths:
+            - mocks
+            - third_party$
+            - builtin$
+            - examples$
+formatters:
+    enable:
+        - goimports
+        - gci
+    settings:
+        gci:
+            sections:
+                - standard
+                - default
+                - localmodule
+    exclusions:
+        generated: lax
+        paths:
+            - mocks
+            - third_party$
+            - builtin$
+            - examples$

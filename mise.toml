@@ -1,0 +1,6 @@
+[tools]
+go = "1.27.5"
+node = "22.23.0"
+task = "3.55.0"
+golangci-lint = "2.15.0"
+"go:github.com/wailsapp/wails/v3/cmd/wails3" = "v3.1.0"

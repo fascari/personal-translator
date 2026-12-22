@@ -1,0 +1,76 @@
+version: '3'
+
+vars:
+  APP_NAME: "personal-translator"
+  BIN_DIR: "bin"
+  VITE_PORT: '{{.WAILS_VITE_PORT | default 9245}}'
+  GOOS: '{{.GOOS | default OS}}'
+
+env:
+  # Go 1.27 needs macOS 13. Without this the C toolchain links at its own
+  # default and prints a warning for every object file.
+  CGO_CFLAGS: "-mmacosx-version-min=13.0"
+  CGO_LDFLAGS: "-mmacosx-version-min=13.0"
+  MACOSX_DEPLOYMENT_TARGET: "13.0"
+
+includes:
+  common: ./build/Taskfile.yml
+  darwin: ./build/darwin/Taskfile.yml
+
+tasks:
+  build:
+    summary: Builds the application
+    cmds:
+      - task: "{{.GOOS}}:build"
+
+  package:
+    summary: Packages a production build of the application
+    cmds:
+      - task: "{{.GOOS}}:package"
+
+  run:
+    summary: Runs the application
+    cmds:
+      - task: "{{.GOOS}}:run"
+
+  dev:
+    summary: Runs the application in development mode
+    cmds:
+      - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}
+
+  check:
+    summary: Runs every check. CI runs this same target.
+    cmds:
+      - task: check:go
+      - task: check:frontend
+
+  check:go:
+    summary: gofmt, go vet, golangci-lint and go test
+    cmds:
+      - task: check:go:format
+      - go vet ./...
+      - golangci-lint fmt --diff
+      - golangci-lint run ./...
+      - go test -count=1 ./...
+
+  check:go:format:
+    internal: true
+    silent: true
+    cmds:
+      - |
+        unformatted="$(gofmt -l $(go list -f '{{`{{.Dir}}`}}' ./...))"
+        if [ -n "$unformatted" ]; then
+          echo "gofmt: these files need formatting:"
+          echo "$unformatted"
+          exit 1
+        fi
+
+  check:frontend:
+    summary: tsc --strict, the frontend lint and Vitest
+    dir: frontend
+    deps:
+      - task: common:install:frontend:deps
+    cmds:
+      - pnpm run typecheck
+      - pnpm run lint
+      - pnpm run test
