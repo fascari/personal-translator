@@ -1,0 +1,10 @@
+.DS_Store
+.idea
+.scratch
+.task
+.wails
+bin
+frontend/bindings
+frontend/dist/*
+!frontend/dist/.gitkeep
+frontend/node_modules

@@ -1,0 +1,8 @@
+# Refuse package versions published less than 7 days (10080 minutes) ago.
+minimumReleaseAge: 10080
+
+# eslint-plugin-jsx-a11y does not declare eslint 10 yet but works with it.
+# Remove this once its peer range includes 10.
+peerDependencyRules:
+  allowedVersions:
+    eslint-plugin-jsx-a11y>eslint: "10"
