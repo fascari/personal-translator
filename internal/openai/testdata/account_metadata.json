@@ -1,0 +1,8 @@
+{
+  "client_id": "oaiapp_001",
+  "sub": "user_001",
+  "email": "ana@example.com",
+  "name": "Ana Example",
+  "plan_usage_enabled": true,
+  "welcome_acknowledged": false
+}
