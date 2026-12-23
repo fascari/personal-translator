@@ -1,0 +1,32 @@
+[
+  {
+    "id": "CONN001",
+    "provider": "chatgpt",
+    "label": "ana@example.com",
+    "status": "connected",
+    "chatgpt": {
+      "planUsage": "enabled",
+      "welcomePending": true
+    }
+  },
+  {
+    "id": "CONN002",
+    "provider": "chatgpt",
+    "label": "bia@example.com",
+    "status": "connected",
+    "chatgpt": {
+      "planUsage": "disabled",
+      "welcomePending": false
+    }
+  },
+  {
+    "id": "CONN003",
+    "provider": "chatgpt",
+    "label": "caio@example.com",
+    "status": "needs_sign_in",
+    "chatgpt": {
+      "planUsage": "enabled",
+      "welcomePending": false
+    }
+  }
+]
