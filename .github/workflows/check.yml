@@ -14,7 +14,8 @@ concurrency:
 
 jobs:
   check:
-    runs-on: macos-latest
+    # The arm64 pool behind macos-latest left jobs queued until GitHub cancelled them.
+    runs-on: macos-26-intel
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
