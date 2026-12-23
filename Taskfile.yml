@@ -70,6 +70,7 @@ tasks:
     dir: frontend
     deps:
       - task: common:install:frontend:deps
+      - task: common:generate:bindings
     cmds:
       - pnpm run typecheck
       - pnpm run lint

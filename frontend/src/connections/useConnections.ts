@@ -1,0 +1,112 @@
+import { useCallback, useEffect, useState } from "react";
+import type { Connection, ConnectionsApi } from "./api";
+
+export type ListingState = "loading" | "loaded" | "failed";
+
+export type SignInState =
+  | { kind: "idle" }
+  | { kind: "waiting" }
+  | { kind: "failed"; message: string };
+
+const idle: SignInState = { kind: "idle" };
+
+function upsert(connections: Connection[], next: Connection): Connection[] {
+  const found = connections.some((connection) => connection.id === next.id);
+  if (!found) {
+    return [...connections, next];
+  }
+  return connections.map((connection) =>
+    connection.id === next.id ? next : connection,
+  );
+}
+
+function messageOf(error: unknown): string {
+  if (error instanceof Error && error.message !== "") {
+    return error.message;
+  }
+  return "Sign-in could not be completed. Try again.";
+}
+
+export function useConnections(api: ConnectionsApi) {
+  const [connections, setConnections] = useState<Connection[]>([]);
+  const [listing, setListing] = useState<ListingState>("loading");
+  const [signIn, setSignIn] = useState<SignInState>(idle);
+  const [listAttempt, setListAttempt] = useState(0);
+
+  useEffect(() => {
+    let active = true;
+    api
+      .list()
+      .then((listed) => {
+        if (active) {
+          setConnections(listed);
+          setListing("loaded");
+        }
+      })
+      .catch(() => {
+        if (active) {
+          setListing("failed");
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [api, listAttempt]);
+
+  const retryListing = useCallback(() => {
+    setListing("loading");
+    setListAttempt((current) => current + 1);
+  }, []);
+
+  const connectChatGPT = useCallback(async () => {
+    setSignIn({ kind: "waiting" });
+    try {
+      const outcome = await api.connectChatGPT();
+      if (outcome !== "cancelled") {
+        setConnections((current) => upsert(current, outcome));
+      }
+      setSignIn(idle);
+    } catch (error) {
+      setSignIn({ kind: "failed", message: messageOf(error) });
+    }
+  }, [api]);
+
+  const cancelSignIn = useCallback(async () => {
+    try {
+      await api.cancelChatGPT();
+    } catch {
+      // The sign-in is still open, so Cancel stays on screen to press again.
+    }
+  }, [api]);
+
+  const acknowledgeWelcome = useCallback(
+    async (connectionId: string) => {
+      setConnections((current) =>
+        current.map((connection) =>
+          connection.id === connectionId && connection.chatgpt
+            ? {
+                ...connection,
+                chatgpt: { ...connection.chatgpt, welcomePending: false },
+              }
+            : connection,
+        ),
+      );
+      try {
+        await api.acknowledgeChatGPTWelcome(connectionId);
+      } catch {
+        // Not saved, so the welcome shows again on the next launch.
+      }
+    },
+    [api],
+  );
+
+  return {
+    connections,
+    listing,
+    signIn,
+    retryListing,
+    connectChatGPT,
+    cancelSignIn,
+    acknowledgeWelcome,
+  };
+}

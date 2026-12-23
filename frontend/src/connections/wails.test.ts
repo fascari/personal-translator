@@ -1,0 +1,103 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { wailsConnectionsApi } from "./wails";
+
+const service = vi.hoisted(() => ({
+  List: vi.fn(),
+  ConnectChatGPT: vi.fn(),
+  CancelChatGPT: vi.fn(),
+  AcknowledgeChatGPTWelcome: vi.fn(),
+}));
+
+vi.mock(
+  "../../bindings/github.com/fascari/personal-translator/internal/desktop",
+  () => ({ ConnectionsService: service }),
+);
+
+const dto = {
+  id: "CONN001",
+  provider: "chatgpt",
+  label: "ana@example.com",
+  status: "connected",
+  chatgpt: { planUsage: "enabled", welcomePending: true },
+};
+
+describe("wailsConnectionsApi", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it("should list the connections Go sends", async () => {
+    service.List.mockResolvedValue([dto]);
+
+    await expect(wailsConnectionsApi.list()).resolves.toEqual([dto]);
+  });
+
+  it("should list nothing when Go sends null", async () => {
+    service.List.mockResolvedValue(null);
+
+    await expect(wailsConnectionsApi.list()).resolves.toEqual([]);
+  });
+
+  it("should treat values it does not know as not usable", async () => {
+    service.List.mockResolvedValue([
+      {
+        ...dto,
+        status: "paused",
+        chatgpt: { planUsage: "unknown", welcomePending: false },
+      },
+    ]);
+
+    await expect(wailsConnectionsApi.list()).resolves.toEqual([
+      {
+        ...dto,
+        status: "needs_sign_in",
+        chatgpt: { planUsage: "disabled", welcomePending: false },
+      },
+    ]);
+  });
+
+  it("should return the connection of a finished sign-in", async () => {
+    service.ConnectChatGPT.mockResolvedValue({
+      cancelled: false,
+      connection: dto,
+    });
+
+    await expect(wailsConnectionsApi.connectChatGPT()).resolves.toEqual(dto);
+  });
+
+  it("should say that the user cancelled", async () => {
+    service.ConnectChatGPT.mockResolvedValue({ cancelled: true });
+
+    await expect(wailsConnectionsApi.connectChatGPT()).resolves.toBe("cancelled");
+  });
+
+  it("should reject a sign-in that ends with no connection", async () => {
+    service.ConnectChatGPT.mockResolvedValue({ cancelled: false });
+
+    await expect(wailsConnectionsApi.connectChatGPT()).rejects.toThrow(
+      "Sign-in could not be completed.",
+    );
+  });
+
+  it("should pass on the reason of a failed sign-in", async () => {
+    service.ConnectChatGPT.mockRejectedValue(new Error("Access was not allowed."));
+
+    await expect(wailsConnectionsApi.connectChatGPT()).rejects.toThrow(
+      "Access was not allowed.",
+    );
+  });
+
+  it("should cancel the sign-in in Go", async () => {
+    await wailsConnectionsApi.cancelChatGPT();
+
+    expect(service.CancelChatGPT).toHaveBeenCalledOnce();
+  });
+
+  it("should acknowledge the welcome of one connection", async () => {
+    await wailsConnectionsApi.acknowledgeChatGPTWelcome("CONN001");
+
+    expect(service.AcknowledgeChatGPTWelcome).toHaveBeenCalledExactlyOnceWith(
+      "CONN001",
+    );
+  });
+});

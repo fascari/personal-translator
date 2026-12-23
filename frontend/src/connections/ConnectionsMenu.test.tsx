@@ -1,0 +1,368 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import type { Connection, ConnectionsApi } from "./api";
+import { ConnectionsMenu } from "./ConnectionsMenu";
+
+const ana: Connection = {
+  id: "CONN001",
+  provider: "chatgpt",
+  label: "ana@example.com",
+  status: "connected",
+  chatgpt: { planUsage: "enabled", welcomePending: false },
+};
+
+function fakeApi(overrides: Partial<ConnectionsApi> = {}): ConnectionsApi {
+  return {
+    list: vi.fn(() => Promise.resolve([])),
+    connectChatGPT: vi.fn(() => Promise.resolve(ana)),
+    cancelChatGPT: vi.fn(() => Promise.resolve()),
+    acknowledgeChatGPTWelcome: vi.fn(() => Promise.resolve()),
+    ...overrides,
+  };
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: Error) => void;
+  const promise = new Promise<T>((onResolve, onReject) => {
+    resolve = onResolve;
+    reject = onReject;
+  });
+  return { promise, resolve, reject };
+}
+
+async function openMenu(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(
+    screen.getByRole("button", { name: "Account and connections" }),
+  );
+  return screen.findByRole("dialog", { name: "Account and connections" });
+}
+
+describe("ConnectionsMenu", () => {
+  it("should offer Continue with ChatGPT when nothing is connected", async () => {
+    const user = userEvent.setup();
+    render(<ConnectionsMenu api={fakeApi()} />);
+
+    const menu = await openMenu(user);
+
+    expect(
+      within(menu).getByRole("button", { name: "Continue with ChatGPT" }),
+    ).toBeInTheDocument();
+  });
+
+  it("should open from the keyboard", async () => {
+    const user = userEvent.setup();
+    render(<ConnectionsMenu api={fakeApi()} />);
+
+    await user.tab();
+    expect(
+      screen.getByRole("button", { name: "Account and connections" }),
+    ).toHaveFocus();
+    await user.keyboard("{Enter}");
+
+    expect(
+      await screen.findByRole("dialog", { name: "Account and connections" }),
+    ).toBeInTheDocument();
+  });
+
+  it("should start the sign-in from the keyboard", async () => {
+    const user = userEvent.setup();
+    const connect = vi.fn(() => Promise.resolve(ana));
+    render(<ConnectionsMenu api={fakeApi({ connectChatGPT: connect })} />);
+
+    await user.tab();
+    await user.keyboard("{Enter}");
+    await screen.findByRole("dialog", { name: "Account and connections" });
+    await user.tab();
+    expect(
+      screen.getByRole("button", { name: "Continue with ChatGPT" }),
+    ).toHaveFocus();
+    await user.keyboard("{Enter}");
+
+    expect(connect).toHaveBeenCalledOnce();
+  });
+
+  it("should close on Escape and return focus to the trigger", async () => {
+    const user = userEvent.setup();
+    render(<ConnectionsMenu api={fakeApi()} />);
+    await openMenu(user);
+
+    await user.keyboard("{Escape}");
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+    await waitFor(() => {
+      expect(
+        screen.getByRole("button", { name: "Account and connections" }),
+      ).toHaveFocus();
+    });
+  });
+
+  it("should show the account email and plan usage state of a connection", async () => {
+    const user = userEvent.setup();
+    render(
+      <ConnectionsMenu api={fakeApi({ list: () => Promise.resolve([ana]) })} />,
+    );
+
+    const menu = await openMenu(user);
+
+    expect(await within(menu).findByText("ana@example.com")).toBeInTheDocument();
+    expect(within(menu).getByText("ChatGPT plan usage is on")).toBeInTheDocument();
+    expect(
+      within(menu).queryByRole("button", { name: "Continue with ChatGPT" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("should say when plan usage is not enabled", async () => {
+    const user = userEvent.setup();
+    const withoutPlan: Connection = {
+      ...ana,
+      chatgpt: { planUsage: "disabled", welcomePending: false },
+    };
+    render(
+      <ConnectionsMenu
+        api={fakeApi({ list: () => Promise.resolve([withoutPlan]) })}
+      />,
+    );
+
+    const menu = await openMenu(user);
+
+    expect(
+      await within(menu).findByText("ChatGPT plan usage is off"),
+    ).toBeInTheDocument();
+  });
+
+  it("should ask to sign in again when the connection needs it", async () => {
+    const user = userEvent.setup();
+    const needsSignIn: Connection = { ...ana, status: "needs_sign_in" };
+    render(
+      <ConnectionsMenu
+        api={fakeApi({ list: () => Promise.resolve([needsSignIn]) })}
+      />,
+    );
+
+    const menu = await openMenu(user);
+
+    expect(await within(menu).findByText("Sign-in needed")).toBeInTheDocument();
+    expect(
+      within(menu).getByRole("button", { name: "Continue with ChatGPT" }),
+    ).toBeInTheDocument();
+  });
+
+  it("should connect through Continue with ChatGPT and show the account", async () => {
+    const user = userEvent.setup();
+    const connect = vi.fn(() => Promise.resolve(ana));
+    render(<ConnectionsMenu api={fakeApi({ connectChatGPT: connect })} />);
+    const menu = await openMenu(user);
+
+    await user.click(
+      within(menu).getByRole("button", { name: "Continue with ChatGPT" }),
+    );
+
+    expect(await within(menu).findByText("ana@example.com")).toBeInTheDocument();
+    expect(connect).toHaveBeenCalledOnce();
+  });
+
+  it("should cancel the sign-in from the keyboard", async () => {
+    const user = userEvent.setup();
+    const signIn = deferred<Connection | "cancelled">();
+    const cancel = vi.fn(() => {
+      signIn.resolve("cancelled");
+      return Promise.resolve();
+    });
+    render(
+      <ConnectionsMenu
+        api={fakeApi({
+          connectChatGPT: () => signIn.promise,
+          cancelChatGPT: cancel,
+        })}
+      />,
+    );
+    const menu = await openMenu(user);
+    await user.click(
+      within(menu).getByRole("button", { name: "Continue with ChatGPT" }),
+    );
+    expect(
+      await within(menu).findByText("Waiting for you in the browser…"),
+    ).toBeInTheDocument();
+
+    await user.tab();
+    expect(within(menu).getByRole("button", { name: "Cancel" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+
+    expect(cancel).toHaveBeenCalledOnce();
+    const again = await within(menu).findByRole("button", {
+      name: "Continue with ChatGPT",
+    });
+    expect(within(menu).queryByRole("alert")).not.toBeInTheDocument();
+    await user.tab();
+    expect(again).toHaveFocus();
+  });
+
+  it("should show the account when the cancel came too late", async () => {
+    const user = userEvent.setup();
+    const signIn = deferred<Connection>();
+    const cancel = vi.fn(() => {
+      signIn.resolve(ana);
+      return Promise.resolve();
+    });
+    render(
+      <ConnectionsMenu
+        api={fakeApi({
+          connectChatGPT: () => signIn.promise,
+          cancelChatGPT: cancel,
+        })}
+      />,
+    );
+    const menu = await openMenu(user);
+    await user.click(
+      within(menu).getByRole("button", { name: "Continue with ChatGPT" }),
+    );
+
+    await user.click(within(menu).getByRole("button", { name: "Cancel" }));
+
+    expect(await within(menu).findByText("ana@example.com")).toBeInTheDocument();
+  });
+
+  it("should keep waiting until the sign-in really ends", async () => {
+    const user = userEvent.setup();
+    const signIn = deferred<Connection>();
+    const cancel = vi
+      .fn<ConnectionsApi["cancelChatGPT"]>()
+      .mockRejectedValueOnce(new Error("not delivered"))
+      .mockResolvedValue();
+    render(
+      <ConnectionsMenu
+        api={fakeApi({
+          connectChatGPT: () => signIn.promise,
+          cancelChatGPT: cancel,
+        })}
+      />,
+    );
+    const menu = await openMenu(user);
+    await user.click(
+      within(menu).getByRole("button", { name: "Continue with ChatGPT" }),
+    );
+
+    await user.click(within(menu).getByRole("button", { name: "Cancel" }));
+    await user.click(within(menu).getByRole("button", { name: "Cancel" }));
+    expect(cancel).toHaveBeenCalledTimes(2);
+    expect(
+      within(menu).getByText("Waiting for you in the browser…"),
+    ).toBeInTheDocument();
+    signIn.reject(new Error("Sign-in could not be completed. Try again."));
+
+    expect(await within(menu).findByRole("alert")).toHaveTextContent(
+      "Sign-in could not be completed. Try again.",
+    );
+  });
+
+  it("should show the account once after signing in again", async () => {
+    const user = userEvent.setup();
+    const needsSignIn: Connection = { ...ana, status: "needs_sign_in" };
+    render(
+      <ConnectionsMenu
+        api={fakeApi({ list: () => Promise.resolve([needsSignIn]) })}
+      />,
+    );
+    const menu = await openMenu(user);
+
+    await user.click(
+      await within(menu).findByRole("button", { name: "Continue with ChatGPT" }),
+    );
+
+    expect(
+      await within(menu).findByText("ChatGPT plan usage is on"),
+    ).toBeInTheDocument();
+    expect(within(menu).getAllByRole("listitem")).toHaveLength(1);
+  });
+
+  it("should say that the connections could not be read and try again from the keyboard", async () => {
+    const user = userEvent.setup();
+    const list = vi
+      .fn<ConnectionsApi["list"]>()
+      .mockRejectedValueOnce(new Error("The connections could not be read."))
+      .mockResolvedValueOnce([ana]);
+    render(<ConnectionsMenu api={fakeApi({ list })} />);
+    const menu = await openMenu(user);
+
+    expect(await within(menu).findByRole("alert")).toHaveTextContent(
+      "The connections could not be read.",
+    );
+    expect(
+      within(menu).queryByRole("button", { name: "Continue with ChatGPT" }),
+    ).not.toBeInTheDocument();
+    await user.tab();
+    expect(within(menu).getByRole("button", { name: "Try again" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+
+    expect(await within(menu).findByText("ana@example.com")).toBeInTheDocument();
+    expect(within(menu).queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("should show why the sign-in failed", async () => {
+    const user = userEvent.setup();
+    const api = fakeApi({
+      connectChatGPT: () =>
+        Promise.reject(new Error("The sign-in took too long and was closed. Try again.")),
+    });
+    render(<ConnectionsMenu api={api} />);
+    const menu = await openMenu(user);
+
+    await user.click(
+      within(menu).getByRole("button", { name: "Continue with ChatGPT" }),
+    );
+
+    expect(await within(menu).findByRole("alert")).toHaveTextContent(
+      "The sign-in took too long and was closed. Try again.",
+    );
+    expect(
+      within(menu).getByRole("button", { name: "Continue with ChatGPT" }),
+    ).toBeEnabled();
+  });
+
+  it("should show the welcome once after the first sign-in with plan usage on", async () => {
+    const user = userEvent.setup();
+    const firstSignIn: Connection = {
+      ...ana,
+      chatgpt: { planUsage: "enabled", welcomePending: true },
+    };
+    const acknowledge = vi.fn(() => Promise.resolve());
+    const api = fakeApi({
+      connectChatGPT: () => Promise.resolve(firstSignIn),
+      acknowledgeChatGPTWelcome: acknowledge,
+    });
+    render(<ConnectionsMenu api={api} />);
+    const menu = await openMenu(user);
+
+    await user.click(
+      within(menu).getByRole("button", { name: "Continue with ChatGPT" }),
+    );
+    const welcome = await screen.findByRole("dialog", {
+      name: "You're using your ChatGPT plan",
+    });
+    await user.click(within(welcome).getByRole("button", { name: "Got it" }));
+
+    await waitFor(() => {
+      expect(
+        screen.queryByRole("dialog", { name: "You're using your ChatGPT plan" }),
+      ).not.toBeInTheDocument();
+    });
+    expect(acknowledge).toHaveBeenCalledExactlyOnceWith("CONN001");
+  });
+
+  it("should not show the welcome for an account that already saw it", async () => {
+    const user = userEvent.setup();
+    render(
+      <ConnectionsMenu api={fakeApi({ list: () => Promise.resolve([ana]) })} />,
+    );
+    const menu = await openMenu(user);
+    expect(await within(menu).findByText("ana@example.com")).toBeInTheDocument();
+
+    expect(
+      screen.queryByRole("dialog", { name: "You're using your ChatGPT plan" }),
+    ).not.toBeInTheDocument();
+  });
+});
