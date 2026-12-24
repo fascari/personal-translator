@@ -15,6 +15,8 @@ export type SignOutState =
   | { kind: "unconfirmed" }
   | { kind: "failed"; message: string };
 
+export type ConnectionsState = ReturnType<typeof useConnections>;
+
 const idle: SignInState = { kind: "idle" };
 
 function upsert(connections: Connection[], next: Connection): Connection[] {
@@ -32,6 +34,8 @@ export function useConnections(api: ConnectionsApi) {
   const [listing, setListing] = useState<ListingState>("loading");
   const [signIn, setSignIn] = useState<SignInState>(idle);
   const [signOut, setSignOut] = useState<SignOutState>({ kind: "idle" });
+  const [signIns, setSignIns] = useState(0);
+  const [usagePage, setUsagePage] = useState<"idle" | "failed">("idle");
   const [listAttempt, setListAttempt] = useState(0);
 
   useEffect(() => {
@@ -54,32 +58,48 @@ export function useConnections(api: ConnectionsApi) {
     };
   }, [api, listAttempt]);
 
-  const retryListing = useCallback(() => {
-    setListing("loading");
+  const refreshListing = useCallback(() => {
     setListAttempt((current) => current + 1);
   }, []);
 
-  const refreshListing = useCallback(() => {
-    if (listing === "loaded") {
-      setListAttempt((current) => current + 1);
-    }
-  }, [listing]);
-
-  const connectChatGPT = useCallback(async () => {
-    setSignOut({ kind: "idle" });
-    setSignIn({ kind: "waiting" });
-    try {
-      const outcome = await api.connectChatGPT();
-      if (outcome !== "cancelled") {
-        setConnections((current) => upsert(current, outcome));
+  const runSignIn = useCallback(
+    async (start: () => Promise<Connection | "cancelled">) => {
+      setSignOut({ kind: "idle" });
+      setSignIn({ kind: "waiting" });
+      try {
+        const outcome = await start();
+        if (outcome !== "cancelled") {
+          setConnections((current) => upsert(current, outcome));
+          setSignIns((current) => current + 1);
+        }
+        setSignIn(idle);
+      } catch (error) {
+        const message = errorMessage(
+          error,
+          "Sign-in could not be completed. Try again.",
+        );
+        setSignIn({ kind: "failed", message });
       }
-      setSignIn(idle);
-    } catch (error) {
-      const message = errorMessage(
-        error,
-        "Sign-in could not be completed. Try again.",
-      );
-      setSignIn({ kind: "failed", message });
+    },
+    [],
+  );
+
+  const connectChatGPT = useCallback(
+    () => runSignIn(() => api.connectChatGPT()),
+    [api, runSignIn],
+  );
+
+  const enableChatGPTPlanUsage = useCallback(
+    () => runSignIn(() => api.enableChatGPTPlanUsage()),
+    [api, runSignIn],
+  );
+
+  const manageUsage = useCallback(async () => {
+    try {
+      await api.openChatGPTUsage();
+      setUsagePage("idle");
+    } catch {
+      setUsagePage("failed");
     }
   }, [api]);
 
@@ -136,12 +156,18 @@ export function useConnections(api: ConnectionsApi) {
 
   return {
     connections,
+    chatgpt: connections.find(
+      (connection) => connection.provider === "chatgpt",
+    ),
     listing,
     signIn,
+    signIns,
+    usagePage,
     signOut,
-    retryListing,
     refreshListing,
     connectChatGPT,
+    enableChatGPTPlanUsage,
+    manageUsage,
     cancelSignIn,
     signOutChatGPT,
     acknowledgeWelcome,

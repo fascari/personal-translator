@@ -18,7 +18,9 @@ export type SignOutOutcome = "revoked" | "unconfirmed";
 export interface ConnectionsApi {
   list(): Promise<Connection[]>;
   connectChatGPT(): Promise<Connection | "cancelled">;
+  enableChatGPTPlanUsage(): Promise<Connection | "cancelled">;
   cancelChatGPT(): Promise<void>;
   signOutChatGPT(connectionId: string): Promise<SignOutOutcome>;
   acknowledgeChatGPTWelcome(connectionId: string): Promise<void>;
+  openChatGPTUsage(): Promise<void>;
 }

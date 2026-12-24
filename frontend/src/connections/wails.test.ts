@@ -4,11 +4,15 @@ import { wailsConnectionsApi } from "./wails";
 const service = vi.hoisted(() => ({
   List: vi.fn(),
   ConnectChatGPT: vi.fn(),
+  EnableChatGPTPlanUsage: vi.fn(),
   CancelChatGPT: vi.fn(),
   SignOutChatGPT: vi.fn(),
   AcknowledgeChatGPTWelcome: vi.fn(),
 }));
 
+const browser = vi.hoisted(() => ({ OpenURL: vi.fn() }));
+
+vi.mock("@wailsio/runtime", () => ({ Browser: browser }));
 vi.mock(
   "../../bindings/github.com/fascari/personal-translator/internal/desktop",
   () => ({ ConnectionsService: service }),
@@ -85,6 +89,26 @@ describe("wailsConnectionsApi", () => {
 
     await expect(wailsConnectionsApi.connectChatGPT()).rejects.toThrow(
       "Access was not allowed.",
+    );
+  });
+
+  it("should enable plan usage through its own sign-in", async () => {
+    service.EnableChatGPTPlanUsage.mockResolvedValue({
+      cancelled: false,
+      connection: dto,
+    });
+
+    await expect(wailsConnectionsApi.enableChatGPTPlanUsage()).resolves.toEqual(
+      dto,
+    );
+    expect(service.ConnectChatGPT).not.toHaveBeenCalled();
+  });
+
+  it("should open the usage page of ChatGPT in the browser", async () => {
+    await wailsConnectionsApi.openChatGPTUsage();
+
+    expect(browser.OpenURL).toHaveBeenCalledExactlyOnceWith(
+      "https://chatgpt.com/settings/usage",
     );
   });
 

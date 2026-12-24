@@ -19,15 +19,13 @@ export function ChatGPTRow({ connection, isSigningOut, onSignOut }: Props) {
           {statusText(connection)}
         </span>
       </div>
-      {connection.status === "connected" && (
-        <Button
-          onPress={onSignOut}
-          isPending={isSigningOut}
-          className="shrink-0 rounded-md bg-surface-muted px-2 py-1 text-xs font-medium outline-none data-[focus-visible]:ring-2 data-[focus-visible]:ring-accent data-[hovered]:opacity-80 data-[pending]:opacity-50"
-        >
-          {isSigningOut ? "Signing out…" : "Sign out"}
-        </Button>
-      )}
+      <Button
+        onPress={onSignOut}
+        isPending={isSigningOut}
+        className="shrink-0 rounded-md bg-surface-muted px-2 py-1 text-xs font-medium outline-none data-[focus-visible]:ring-2 data-[focus-visible]:ring-accent data-[hovered]:opacity-80 data-[pending]:opacity-50"
+      >
+        {isSigningOut ? "Signing out…" : "Sign out"}
+      </Button>
     </li>
   );
 }

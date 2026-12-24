@@ -1,6 +1,12 @@
+import { Browser } from "@wailsio/runtime";
 import { ConnectionsService } from "../../bindings/github.com/fascari/personal-translator/internal/desktop";
-import type { ConnectionDTO } from "../../bindings/github.com/fascari/personal-translator/internal/desktop";
+import type {
+  ConnectionDTO,
+  SignInResult,
+} from "../../bindings/github.com/fascari/personal-translator/internal/desktop";
 import type { Connection, ConnectionsApi } from "./api";
+
+const usagePage = "https://chatgpt.com/settings/usage";
 
 function toConnection(dto: ConnectionDTO): Connection {
   const connection: Connection = {
@@ -18,6 +24,16 @@ function toConnection(dto: ConnectionDTO): Connection {
   return connection;
 }
 
+function toSignInOutcome(result: SignInResult): Connection | "cancelled" {
+  if (result.cancelled) {
+    return "cancelled";
+  }
+  if (!result.connection) {
+    throw new Error("Sign-in could not be completed. Try again.");
+  }
+  return toConnection(result.connection);
+}
+
 export const wailsConnectionsApi: ConnectionsApi = {
   async list() {
     const listed = await ConnectionsService.List();
@@ -25,14 +41,11 @@ export const wailsConnectionsApi: ConnectionsApi = {
   },
 
   async connectChatGPT() {
-    const result = await ConnectionsService.ConnectChatGPT();
-    if (result.cancelled) {
-      return "cancelled";
-    }
-    if (!result.connection) {
-      throw new Error("Sign-in could not be completed. Try again.");
-    }
-    return toConnection(result.connection);
+    return toSignInOutcome(await ConnectionsService.ConnectChatGPT());
+  },
+
+  async enableChatGPTPlanUsage() {
+    return toSignInOutcome(await ConnectionsService.EnableChatGPTPlanUsage());
   },
 
   async cancelChatGPT() {
@@ -46,5 +59,9 @@ export const wailsConnectionsApi: ConnectionsApi = {
 
   async acknowledgeChatGPTWelcome(connectionId) {
     await ConnectionsService.AcknowledgeChatGPTWelcome(connectionId);
+  },
+
+  async openChatGPTUsage() {
+    await Browser.OpenURL(usagePage);
   },
 };

@@ -1,29 +1,28 @@
 import { useEffect, useRef } from "react";
 import { Button, Dialog, DialogTrigger, Popover } from "react-aria-components";
-import type { ConnectionsApi } from "./api";
 import { ChatGPTRow } from "./ChatGPTRow";
 import { ChatGPTSignOutNotice } from "./ChatGPTSignOutNotice";
 import { ChatGPTWelcome } from "./ChatGPTWelcome";
 import { ContinueWithChatGPT } from "./ContinueWithChatGPT";
-import { useConnections } from "./useConnections";
+import type { ConnectionsState } from "./useConnections";
 
 const label = "Account and connections";
 const secondaryButton =
   "rounded-md bg-surface-muted px-4 py-2 text-sm font-medium outline-none data-[focus-visible]:ring-2 data-[focus-visible]:ring-accent data-[hovered]:opacity-80";
 
-export function ConnectionsMenu({ api }: { api: ConnectionsApi }) {
+export function ConnectionsMenu({ state }: { state: ConnectionsState }) {
   const {
     connections,
+    chatgpt,
     listing,
     signIn,
     signOut,
-    retryListing,
     refreshListing,
     connectChatGPT,
     cancelSignIn,
     signOutChatGPT,
     acknowledgeWelcome,
-  } = useConnections(api);
+  } = state;
 
   const dialog = useRef<HTMLElement>(null);
   useEffect(() => {
@@ -38,17 +37,13 @@ export function ConnectionsMenu({ api }: { api: ConnectionsApi }) {
     (connection) => connection.chatgpt?.welcomePending === true,
   );
   const needsChatGPT =
-    listing === "loaded" &&
-    !connections.some(
-      (connection) =>
-        connection.provider === "chatgpt" && connection.status === "connected",
-    );
+    listing === "loaded" && chatgpt?.status !== "connected";
 
   return (
     <>
       <DialogTrigger
         onOpenChange={(isOpen) => {
-          if (isOpen) {
+          if (isOpen && listing === "loaded") {
             refreshListing();
           }
         }}
@@ -83,7 +78,7 @@ export function ConnectionsMenu({ api }: { api: ConnectionsApi }) {
                 <p role="alert" className="text-sm text-content">
                   The connections could not be read.
                 </p>
-                <Button onPress={retryListing} className={secondaryButton}>
+                <Button onPress={refreshListing} className={secondaryButton}>
                   Try again
                 </Button>
               </div>

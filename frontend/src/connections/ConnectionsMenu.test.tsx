@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import type { Connection, ConnectionsApi, SignOutOutcome } from "./api";
 import { ConnectionsMenu } from "./ConnectionsMenu";
+import { useConnections } from "./useConnections";
 
 const ana: Connection = {
   id: "CONN001",
@@ -12,13 +13,19 @@ const ana: Connection = {
   chatgpt: { planUsage: "enabled", welcomePending: false },
 };
 
+function Menu({ api }: { api: ConnectionsApi }) {
+  return <ConnectionsMenu state={useConnections(api)} />;
+}
+
 function fakeApi(overrides: Partial<ConnectionsApi> = {}): ConnectionsApi {
   return {
     list: vi.fn(() => Promise.resolve([])),
     connectChatGPT: vi.fn(() => Promise.resolve(ana)),
+    enableChatGPTPlanUsage: vi.fn(() => Promise.resolve(ana)),
     cancelChatGPT: vi.fn(() => Promise.resolve()),
     signOutChatGPT: vi.fn(() => Promise.resolve("revoked" as const)),
     acknowledgeChatGPTWelcome: vi.fn(() => Promise.resolve()),
+    openChatGPTUsage: vi.fn(() => Promise.resolve()),
     ...overrides,
   };
 }
@@ -43,7 +50,7 @@ async function openMenu(user: ReturnType<typeof userEvent.setup>) {
 describe("ConnectionsMenu", () => {
   it("should offer Continue with ChatGPT when nothing is connected", async () => {
     const user = userEvent.setup();
-    render(<ConnectionsMenu api={fakeApi()} />);
+    render(<Menu api={fakeApi()} />);
 
     const menu = await openMenu(user);
 
@@ -54,7 +61,7 @@ describe("ConnectionsMenu", () => {
 
   it("should open from the keyboard", async () => {
     const user = userEvent.setup();
-    render(<ConnectionsMenu api={fakeApi()} />);
+    render(<Menu api={fakeApi()} />);
 
     await user.tab();
     expect(
@@ -70,7 +77,7 @@ describe("ConnectionsMenu", () => {
   it("should start the sign-in from the keyboard", async () => {
     const user = userEvent.setup();
     const connect = vi.fn(() => Promise.resolve(ana));
-    render(<ConnectionsMenu api={fakeApi({ connectChatGPT: connect })} />);
+    render(<Menu api={fakeApi({ connectChatGPT: connect })} />);
 
     await user.tab();
     await user.keyboard("{Enter}");
@@ -86,7 +93,7 @@ describe("ConnectionsMenu", () => {
 
   it("should close on Escape and return focus to the trigger", async () => {
     const user = userEvent.setup();
-    render(<ConnectionsMenu api={fakeApi()} />);
+    render(<Menu api={fakeApi()} />);
     await openMenu(user);
 
     await user.keyboard("{Escape}");
@@ -104,7 +111,7 @@ describe("ConnectionsMenu", () => {
   it("should show the account email and plan usage state of a connection", async () => {
     const user = userEvent.setup();
     render(
-      <ConnectionsMenu api={fakeApi({ list: () => Promise.resolve([ana]) })} />,
+      <Menu api={fakeApi({ list: () => Promise.resolve([ana]) })} />,
     );
 
     const menu = await openMenu(user);
@@ -123,7 +130,7 @@ describe("ConnectionsMenu", () => {
       chatgpt: { planUsage: "disabled", welcomePending: false },
     };
     render(
-      <ConnectionsMenu
+      <Menu
         api={fakeApi({ list: () => Promise.resolve([withoutPlan]) })}
       />,
     );
@@ -139,7 +146,7 @@ describe("ConnectionsMenu", () => {
     const user = userEvent.setup();
     const needsSignIn: Connection = { ...ana, status: "needs_sign_in" };
     render(
-      <ConnectionsMenu
+      <Menu
         api={fakeApi({ list: () => Promise.resolve([needsSignIn]) })}
       />,
     );
@@ -148,6 +155,9 @@ describe("ConnectionsMenu", () => {
 
     expect(await within(menu).findByText("Sign-in needed")).toBeInTheDocument();
     expect(
+      within(menu).getByRole("button", { name: "Sign out" }),
+    ).toBeInTheDocument();
+    expect(
       within(menu).getByRole("button", { name: "Continue with ChatGPT" }),
     ).toBeInTheDocument();
   });
@@ -155,7 +165,7 @@ describe("ConnectionsMenu", () => {
   it("should connect through Continue with ChatGPT and show the account", async () => {
     const user = userEvent.setup();
     const connect = vi.fn(() => Promise.resolve(ana));
-    render(<ConnectionsMenu api={fakeApi({ connectChatGPT: connect })} />);
+    render(<Menu api={fakeApi({ connectChatGPT: connect })} />);
     const menu = await openMenu(user);
 
     await user.click(
@@ -174,7 +184,7 @@ describe("ConnectionsMenu", () => {
       return Promise.resolve();
     });
     render(
-      <ConnectionsMenu
+      <Menu
         api={fakeApi({
           connectChatGPT: () => signIn.promise,
           cancelChatGPT: cancel,
@@ -210,7 +220,7 @@ describe("ConnectionsMenu", () => {
       return Promise.resolve();
     });
     render(
-      <ConnectionsMenu
+      <Menu
         api={fakeApi({
           connectChatGPT: () => signIn.promise,
           cancelChatGPT: cancel,
@@ -235,7 +245,7 @@ describe("ConnectionsMenu", () => {
       .mockRejectedValueOnce(new Error("not delivered"))
       .mockResolvedValue();
     render(
-      <ConnectionsMenu
+      <Menu
         api={fakeApi({
           connectChatGPT: () => signIn.promise,
           cancelChatGPT: cancel,
@@ -264,7 +274,7 @@ describe("ConnectionsMenu", () => {
     const user = userEvent.setup();
     const needsSignIn: Connection = { ...ana, status: "needs_sign_in" };
     render(
-      <ConnectionsMenu
+      <Menu
         api={fakeApi({ list: () => Promise.resolve([needsSignIn]) })}
       />,
     );
@@ -286,7 +296,7 @@ describe("ConnectionsMenu", () => {
       .fn<ConnectionsApi["list"]>()
       .mockRejectedValueOnce(new Error("The connections could not be read."))
       .mockResolvedValueOnce([ana]);
-    render(<ConnectionsMenu api={fakeApi({ list })} />);
+    render(<Menu api={fakeApi({ list })} />);
     const menu = await openMenu(user);
 
     expect(await within(menu).findByRole("alert")).toHaveTextContent(
@@ -309,7 +319,7 @@ describe("ConnectionsMenu", () => {
       connectChatGPT: () =>
         Promise.reject(new Error("The sign-in took too long and was closed. Try again.")),
     });
-    render(<ConnectionsMenu api={api} />);
+    render(<Menu api={api} />);
     const menu = await openMenu(user);
 
     await user.click(
@@ -335,7 +345,7 @@ describe("ConnectionsMenu", () => {
       connectChatGPT: () => Promise.resolve(firstSignIn),
       acknowledgeChatGPTWelcome: acknowledge,
     });
-    render(<ConnectionsMenu api={api} />);
+    render(<Menu api={api} />);
     const menu = await openMenu(user);
 
     await user.click(
@@ -357,7 +367,7 @@ describe("ConnectionsMenu", () => {
   it("should not show the welcome for an account that already saw it", async () => {
     const user = userEvent.setup();
     render(
-      <ConnectionsMenu api={fakeApi({ list: () => Promise.resolve([ana]) })} />,
+      <Menu api={fakeApi({ list: () => Promise.resolve([ana]) })} />,
     );
     const menu = await openMenu(user);
     expect(await within(menu).findByText("ana@example.com")).toBeInTheDocument();
@@ -373,7 +383,7 @@ describe("ConnectionsMenu", () => {
       .fn<ConnectionsApi["list"]>()
       .mockResolvedValueOnce([ana])
       .mockResolvedValue([{ ...ana, status: "needs_sign_in" }]);
-    render(<ConnectionsMenu api={fakeApi({ list })} />);
+    render(<Menu api={fakeApi({ list })} />);
 
     const menu = await openMenu(user);
 
@@ -394,7 +404,7 @@ describe("ConnectionsMenu", () => {
       .mockResolvedValueOnce([ana])
       .mockResolvedValueOnce([ana])
       .mockResolvedValue([]);
-    render(<ConnectionsMenu api={fakeApi({ list, signOutChatGPT: signOut })} />);
+    render(<Menu api={fakeApi({ list, signOutChatGPT: signOut })} />);
     const menu = await openMenu(user);
     await within(menu).findByText("ana@example.com");
 
@@ -423,7 +433,7 @@ describe("ConnectionsMenu", () => {
       .mockResolvedValueOnce([ana])
       .mockResolvedValue([]);
     render(
-      <ConnectionsMenu
+      <Menu
         api={fakeApi({
           list,
           signOutChatGPT: () => Promise.resolve("unconfirmed"),
@@ -445,7 +455,7 @@ describe("ConnectionsMenu", () => {
   it("should keep the account when the sign-out fails", async () => {
     const user = userEvent.setup();
     render(
-      <ConnectionsMenu
+      <Menu
         api={fakeApi({
           list: () => Promise.resolve([ana]),
           signOutChatGPT: () =>
@@ -478,7 +488,7 @@ describe("ConnectionsMenu", () => {
       .mockResolvedValueOnce([ana])
       .mockReturnValueOnce(stale.promise)
       .mockResolvedValue([]);
-    render(<ConnectionsMenu api={fakeApi({ list })} />);
+    render(<Menu api={fakeApi({ list })} />);
     const trigger = screen.getByRole("button", {
       name: "Account and connections",
     });
