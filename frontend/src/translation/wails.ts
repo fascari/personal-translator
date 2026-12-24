@@ -1,4 +1,4 @@
-import { Events } from "@wailsio/runtime";
+import { Clipboard, Events } from "@wailsio/runtime";
 import { TranslationsService } from "../../bindings/github.com/fascari/personal-translator/internal/desktop";
 import type { Translation, TranslationApi } from "./api";
 
@@ -30,7 +30,7 @@ function toTranslation({ text, provider, model }: Translation): Translation {
 }
 
 export const wailsTranslationApi: TranslationApi = {
-  async translate(text, onDelta) {
+  async translate(text, onDelta, signal) {
     const id = nextRequestId();
     const stopListening = Events.On(deltaEvent, (event) => {
       const data: unknown = event.data;
@@ -39,9 +39,15 @@ export const wailsTranslationApi: TranslationApi = {
       }
     });
     try {
-      return toTranslation(await TranslationsService.Translate({ id, text }));
+      return toTranslation(
+        await TranslationsService.Translate({ id, text }).cancelOn(signal),
+      );
     } finally {
       stopListening();
     }
+  },
+
+  async copy(text) {
+    await Clipboard.SetText(text);
   },
 };

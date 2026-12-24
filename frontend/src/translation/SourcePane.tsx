@@ -1,14 +1,12 @@
+import { useEffect, useRef } from "react";
 import { Button, Label, TextArea, TextField } from "react-aria-components";
-
-const buttonBase =
-  "flex items-center gap-2 rounded-md px-4 py-1.5 text-sm font-medium outline-none data-[focus-visible]:ring-2 data-[focus-visible]:ring-accent data-[focus-visible]:ring-offset-2 data-[focus-visible]:ring-offset-surface data-[hovered]:opacity-80 data-[disabled]:opacity-50 data-[pending]:opacity-50";
-const primary = `${buttonBase} bg-accent text-on-accent`;
-const secondary = `${buttonBase} border border-border bg-surface-muted`;
+import { primaryButton, secondaryButton } from "./buttonStyles";
 
 interface SourcePaneProps {
   text: string;
   onChange: (text: string) => void;
   onTranslate: () => void;
+  onCancel: () => void;
   isTranslating: boolean;
   hasResult: boolean;
 }
@@ -17,9 +15,23 @@ export function SourcePane({
   text,
   onChange,
   onTranslate,
+  onCancel,
   isTranslating,
   hasResult,
 }: SourcePaneProps) {
+  const runButton = useRef<HTMLButtonElement>(null);
+  const wasTranslating = useRef(isTranslating);
+  useEffect(() => {
+    if (wasTranslating.current === isTranslating) {
+      return;
+    }
+    wasTranslating.current = isTranslating;
+    // The pressed button leaves the screen and takes the focus with it.
+    if (document.activeElement === document.body) {
+      runButton.current?.focus();
+    }
+  }, [isTranslating]);
+
   return (
     <section
       aria-label="Source"
@@ -32,7 +44,9 @@ export function SourcePane({
           if (event.metaKey && event.key === "Enter") {
             event.preventDefault();
             onTranslate();
+            return;
           }
+          event.continuePropagation();
         }}
         className="flex min-h-0 flex-1 flex-col"
       >
@@ -47,15 +61,20 @@ export function SourcePane({
           Portuguese <span aria-hidden="true">→</span>
           <span className="sr-only">to</span> English (US)
         </p>
+        {/* The key keeps a press that began on Cancel from ending on Translate,
+            because that would send the text again. */}
         <Button
-          onPress={onTranslate}
-          isDisabled={text.trim() === ""}
-          isPending={isTranslating}
-          className={hasResult ? secondary : primary}
+          key={isTranslating ? "cancel" : "translate"}
+          ref={runButton}
+          onPress={isTranslating ? onCancel : onTranslate}
+          isDisabled={!isTranslating && text.trim() === ""}
+          className={
+            hasResult || isTranslating ? secondaryButton : primaryButton
+          }
         >
-          {isTranslating ? "Translating…" : "Translate"}
+          {isTranslating ? "Cancel" : "Translate"}
           <kbd aria-hidden="true" className="font-sans text-xs opacity-70">
-            ⌘↩
+            {isTranslating ? "esc" : "⌘↩"}
           </kbd>
         </Button>
       </div>

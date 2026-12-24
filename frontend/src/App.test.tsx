@@ -15,6 +15,7 @@ const connections: ConnectionsApi = {
 
 const translation: TranslationApi = {
   translate: vi.fn(() => Promise.reject(new Error("not used"))),
+  copy: vi.fn(() => Promise.resolve()),
 };
 
 describe("App", () => {
@@ -44,12 +45,44 @@ describe("App", () => {
     const translate = vi.fn(() =>
       Promise.resolve({ text: "Hi", provider: "ChatGPT", model: "Model A" }),
     );
-    render(<App connections={connections} translation={{ translate }} />);
+    render(<App connections={connections} translation={{ ...translation, translate }} />);
 
     await user.type(screen.getByRole("textbox", { name: "Source text" }), "oi");
     await user.click(screen.getByRole("button", { name: "Translate" }));
 
     expect(await screen.findByText("Hi")).toBeInTheDocument();
-    expect(translate).toHaveBeenCalledExactlyOnceWith("oi", expect.any(Function));
+    expect(translate).toHaveBeenCalledExactlyOnceWith(
+      "oi",
+      expect.any(Function),
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("should close the open menu on Esc before cancelling a translation", async () => {
+    const user = userEvent.setup();
+    const translate = vi.fn(() => new Promise<never>(() => undefined));
+    render(
+      <App
+        connections={connections}
+        translation={{ ...translation, translate }}
+      />,
+    );
+    await user.type(screen.getByRole("textbox", { name: "Source text" }), "oi");
+    await user.click(screen.getByRole("button", { name: "Translate" }));
+    await user.click(
+      screen.getByRole("button", { name: "Account and connections" }),
+    );
+    expect(screen.getByRole("dialog")).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeInTheDocument();
+
+    await user.keyboard("{Escape}");
+
+    expect(
+      screen.getByRole("button", { name: "Translate" }),
+    ).toBeInTheDocument();
   });
 });

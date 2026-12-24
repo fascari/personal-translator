@@ -1,7 +1,21 @@
+import { Button } from "react-aria-components";
 import type { Translation } from "./api";
-import type { TranslationState } from "./useTranslation";
+import { primaryButton, secondaryButton } from "./buttonStyles";
+import type { CopyState, TranslationState } from "./useTranslation";
 
-export function ResultPane({ state }: { state: TranslationState }) {
+interface ResultPaneProps {
+  state: TranslationState;
+  copyState: CopyState;
+  onCopy: () => void;
+  onRegenerate: () => void;
+}
+
+export function ResultPane({
+  state,
+  copyState,
+  onCopy,
+  onRegenerate,
+}: ResultPaneProps) {
   return (
     <section
       aria-label="Result"
@@ -10,6 +24,30 @@ export function ResultPane({ state }: { state: TranslationState }) {
       className="flex min-h-0 flex-1 flex-col gap-2 border-t border-border p-4"
     >
       <Content state={state} />
+      {state.kind === "done" && (
+        <div aria-live="off" className="flex flex-col gap-2">
+          <div className="flex items-center gap-2">
+            <Button onPress={onCopy} className={primaryButton}>
+              {copyState === "copied" ? "Copied" : "Copy"}
+              <kbd aria-hidden="true" className="font-sans text-xs opacity-70">
+                ⇧⌘C
+              </kbd>
+            </Button>
+            <Button onPress={onRegenerate} className={secondaryButton}>
+              Regenerate
+            </Button>
+          </div>
+          <span role="status" className="sr-only">
+            {copyState === "copied" ? "Result copied" : ""}
+          </span>
+          {copyState === "failed" && (
+            <p role="alert" className="text-sm">
+              The result could not be copied. Try again.
+            </p>
+          )}
+          <Producer translation={state.translation} />
+        </div>
+      )}
     </section>
   );
 }
@@ -20,12 +58,15 @@ function Content({ state }: { state: TranslationState }) {
       return <p className="text-content-muted">The result appears here</p>;
     case "streaming":
       return state.partial ? (
-        <Produced translation={state.partial} />
+        <>
+          <ResultText text={state.partial.text} />
+          <Producer translation={state.partial} />
+        </>
       ) : (
         <p className="text-content-muted">Waiting for the first words…</p>
       );
     case "done":
-      return <Produced translation={state.translation} />;
+      return <ResultText text={state.translation.text} />;
     case "failed":
       return (
         <p
@@ -38,15 +79,18 @@ function Content({ state }: { state: TranslationState }) {
   }
 }
 
-function Produced({ translation }: { translation: Translation }) {
+function ResultText({ text }: { text: string }) {
   return (
-    <>
-      <p className="min-h-0 flex-1 overflow-y-auto text-lg break-words whitespace-pre-wrap select-text">
-        {translation.text}
-      </p>
-      <p className="text-xs text-content-muted">
-        {translation.provider}, {translation.model}
-      </p>
-    </>
+    <p className="min-h-0 flex-1 overflow-y-auto text-lg break-words whitespace-pre-wrap select-text">
+      {text}
+    </p>
+  );
+}
+
+function Producer({ translation }: { translation: Translation }) {
+  return (
+    <p className="text-xs text-content-muted">
+      {translation.provider}, {translation.model}
+    </p>
   );
 }

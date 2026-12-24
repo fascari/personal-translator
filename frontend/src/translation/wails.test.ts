@@ -5,16 +5,26 @@ type Listener = (event: { data: unknown }) => void;
 
 const service = vi.hoisted(() => ({ Translate: vi.fn() }));
 const events = vi.hoisted(() => ({ On: vi.fn() }));
+const clipboard = vi.hoisted(() => ({ SetText: vi.fn() }));
 
 vi.mock(
   "../../bindings/github.com/fascari/personal-translator/internal/desktop",
   () => ({ TranslationsService: service }),
 );
-vi.mock("@wailsio/runtime", () => ({ Events: events }));
+vi.mock("@wailsio/runtime", () => ({
+  Events: events,
+  Clipboard: clipboard,
+}));
 
 const result = { text: "Hey there", provider: "ChatGPT", model: "Model A" };
 
+function call(outcome: Promise<unknown>) {
+  const cancelOn = vi.fn(() => outcome);
+  return { cancelOn };
+}
+
 describe("wailsTranslationApi", () => {
+  const { signal } = new AbortController();
   const off = vi.fn();
   let emit: Listener;
 
@@ -32,11 +42,11 @@ describe("wailsTranslationApi", () => {
       emit({ data: { ...piece, requestId: "another", text: "no" } });
       emit({ data: { ...piece, requestId: request.id, text: "Hey" } });
       emit({ data: null });
-      return Promise.resolve(result);
+      return call(Promise.resolve(result));
     });
     const onDelta = vi.fn();
 
-    await expect(wailsTranslationApi.translate("Oi", onDelta)).resolves.toEqual(
+    await expect(wailsTranslationApi.translate("Oi", onDelta, signal)).resolves.toEqual(
       result,
     );
 
@@ -57,10 +67,10 @@ describe("wailsTranslationApi", () => {
   });
 
   it("should use a new id for each request", async () => {
-    service.Translate.mockResolvedValue(result);
+    service.Translate.mockImplementation(() => call(Promise.resolve(result)));
 
-    await wailsTranslationApi.translate("Oi", vi.fn());
-    await wailsTranslationApi.translate("Oi", vi.fn());
+    await wailsTranslationApi.translate("Oi", vi.fn(), signal);
+    await wailsTranslationApi.translate("Oi", vi.fn(), signal);
 
     const ids = service.Translate.mock.calls.map(
       ([request]) => (request as { id: string }).id,
@@ -69,12 +79,31 @@ describe("wailsTranslationApi", () => {
   });
 
   it("should stop listening and pass on the reason of a failure", async () => {
-    service.Translate.mockRejectedValue(new Error("The connection dropped."));
+    service.Translate.mockImplementation(() =>
+      call(Promise.reject(new Error("The connection dropped."))),
+    );
 
     await expect(
-      wailsTranslationApi.translate("Oi", vi.fn()),
+      wailsTranslationApi.translate("Oi", vi.fn(), signal),
     ).rejects.toThrow("The connection dropped.");
 
     expect(off).toHaveBeenCalledOnce();
+  });
+
+  it("should tie the call to the signal that cancels it", async () => {
+    const running = call(Promise.resolve(result));
+    service.Translate.mockReturnValue(running);
+
+    await wailsTranslationApi.translate("Oi", vi.fn(), signal);
+
+    expect(running.cancelOn).toHaveBeenCalledExactlyOnceWith(signal);
+  });
+
+  it("should copy to the clipboard of the system", async () => {
+    clipboard.SetText.mockResolvedValue(undefined);
+
+    await wailsTranslationApi.copy("Hey there");
+
+    expect(clipboard.SetText).toHaveBeenCalledExactlyOnceWith("Hey there");
   });
 });
