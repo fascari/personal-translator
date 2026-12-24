@@ -24,6 +24,8 @@ type fakeChatGPT struct {
 	signedIn     openai.Account
 	signInErr    error
 	storageErr   error
+	signOutErr   error
+	signedOut    []string
 	acknowledged []string
 	cancelled    int
 }
@@ -36,6 +38,11 @@ func (f *fakeChatGPT) CancelSignIn() {
 	f.cancelled++
 }
 
+func (f *fakeChatGPT) SignOut(_ context.Context, connectionID string) error {
+	f.signedOut = append(f.signedOut, connectionID)
+	return f.signOutErr
+}
+
 func (f *fakeChatGPT) List(context.Context) ([]openai.Account, error) {
 	return f.accounts, f.storageErr
 }
@@ -46,8 +53,20 @@ func (f *fakeChatGPT) AcknowledgeWelcome(_ context.Context, connectionID string)
 }
 
 func newService(chatgpt *fakeChatGPT) (*ConnectionsService, *bytes.Buffer) {
+	return newServiceIn(chatgpt, true)
+}
+
+func newServiceIn(chatgpt *fakeChatGPT, development bool) (*ConnectionsService, *bytes.Buffer) {
 	logs := &bytes.Buffer{}
-	return NewConnectionsService(chatgpt, chatgpt, slog.New(slog.NewTextHandler(logs, nil))), logs
+	return NewConnectionsService(ConnectionsOptions{
+		SignIn:   chatgpt,
+		Session:  chatgpt,
+		Accounts: chatgpt,
+		Logger:   slog.New(slog.NewTextHandler(logs, nil)),
+		IsDevelopment: func() bool {
+			return development
+		},
+	}), logs
 }
 
 func accountsForGolden() []openai.Account {
@@ -195,6 +214,74 @@ func TestConnectionsService_ConnectChatGPT_ShouldSayThatTheUserCancelled(t *test
 	require.NoError(t, err)
 	require.Equal(t, SignInResult{Cancelled: true}, got)
 	require.Empty(t, logs.String())
+}
+
+func TestConnectionsService_SignOutChatGPT_ShouldTellWhetherTheSessionWasRevoked(t *testing.T) {
+	tests := []struct {
+		name    string
+		err     error
+		want    SignOutResult
+		wantErr string
+		wantLog string
+	}{
+		{
+			name: "should say that the session was revoked",
+			want: SignOutResult{Revoked: true},
+		},
+		{
+			name:    "should say that the revocation was not confirmed",
+			err:     fmt.Errorf("signing out: %w", openai.ErrNotRevoked),
+			want:    SignOutResult{Revoked: false},
+			wantLog: "level=WARN",
+		},
+		{
+			name:    "should hide the cause of a failed sign-out",
+			err:     errors.New("the keychain is locked"),
+			wantErr: "Sign-out could not be completed. Try again.",
+			wantLog: "the keychain is locked",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			chatgpt := &fakeChatGPT{signOutErr: tt.err}
+			svc, logs := newService(chatgpt)
+
+			got, err := svc.SignOutChatGPT(t.Context(), "CONN001")
+
+			var message string
+			if err != nil {
+				message = err.Error()
+			}
+			require.Equal(t, tt.wantErr, message)
+			require.Equal(t, tt.want, got)
+			require.Equal(t, []string{"CONN001"}, chatgpt.signedOut)
+			require.Contains(t, logs.String(), tt.wantLog)
+			require.Equal(t, tt.wantLog == "", logs.String() == "")
+		})
+	}
+}
+
+func TestConnectionsService_ShouldKeepDiagnosticsOutOfAReleaseLog(t *testing.T) {
+	failure := openai.ResponseError{
+		Status:    502,
+		Code:      "server_error",
+		RequestID: "req_001",
+	}
+	svc, logs := newServiceIn(&fakeChatGPT{
+		signInErr:  failure,
+		signOutErr: fmt.Errorf("%w: %w", openai.ErrNotRevoked, failure),
+	}, false)
+
+	_, signInErr := svc.ConnectChatGPT(t.Context())
+	_, signOutErr := svc.SignOutChatGPT(t.Context(), "CONN001")
+
+	require.Error(t, signInErr)
+	require.NoError(t, signOutErr)
+	require.Contains(t, logs.String(), "chatgpt sign-in did not complete")
+	require.Contains(t, logs.String(), "chatgpt sign-out did not complete")
+	for _, diagnostic := range []string{"502", "server_error", "req_001"} {
+		require.NotContains(t, logs.String(), diagnostic)
+	}
 }
 
 func TestConnectionsService_CancelChatGPT_ShouldCancelTheSignIn(t *testing.T) {

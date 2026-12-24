@@ -21,9 +21,13 @@ type chatGPTSignIn interface {
 	CancelSignIn()
 }
 
+type chatGPTSession interface {
+	SignOut(ctx context.Context, connectionID string) error
+	AcknowledgeWelcome(ctx context.Context, connectionID string) error
+}
+
 type chatGPTAccounts interface {
 	List(ctx context.Context) ([]openai.Account, error)
-	AcknowledgeWelcome(ctx context.Context, connectionID string) error
 }
 
 type ConnectionDTO struct {
@@ -44,21 +48,37 @@ type SignInResult struct {
 	Connection *ConnectionDTO `json:"connection,omitempty"`
 }
 
+type SignOutResult struct {
+	Revoked bool `json:"revoked"`
+}
+
+type ConnectionsOptions struct {
+	SignIn        chatGPTSignIn
+	Session       chatGPTSession
+	Accounts      chatGPTAccounts
+	Logger        *slog.Logger
+	IsDevelopment func() bool
+}
+
 type ConnectionsService struct {
-	signIn   chatGPTSignIn
-	accounts chatGPTAccounts
-	logger   *slog.Logger
+	signIn        chatGPTSignIn
+	session       chatGPTSession
+	accounts      chatGPTAccounts
+	logger        *slog.Logger
+	isDevelopment func() bool
 }
 
 func (m userMessage) Error() string {
 	return string(m)
 }
 
-func NewConnectionsService(signIn chatGPTSignIn, accounts chatGPTAccounts, logger *slog.Logger) *ConnectionsService {
+func NewConnectionsService(opts ConnectionsOptions) *ConnectionsService {
 	return &ConnectionsService{
-		signIn:   signIn,
-		accounts: accounts,
-		logger:   logger,
+		signIn:        opts.SignIn,
+		session:       opts.Session,
+		accounts:      opts.Accounts,
+		logger:        opts.Logger,
+		isDevelopment: opts.IsDevelopment,
 	}
 }
 
@@ -83,7 +103,7 @@ func (s *ConnectionsService) ConnectChatGPT(ctx context.Context) (SignInResult, 
 	}
 	if err != nil {
 		message := chatGPTSignInMessage(err)
-		s.logger.Warn("chatgpt sign-in did not complete", "error", err)
+		s.logger.Warn("chatgpt sign-in did not complete", s.failureAttrs(message, err)...)
 		return SignInResult{}, message
 	}
 	connected := chatGPTConnection(account)
@@ -94,12 +114,35 @@ func (s *ConnectionsService) CancelChatGPT() {
 	s.signIn.CancelSignIn()
 }
 
+func (s *ConnectionsService) SignOutChatGPT(ctx context.Context, connectionID string) (SignOutResult, error) {
+	err := s.session.SignOut(ctx, connectionID)
+	if errors.Is(err, openai.ErrNotRevoked) {
+		s.logger.Warn("chatgpt sign-out did not complete", s.failureAttrs("The revocation was not confirmed.", err)...)
+		return SignOutResult{Revoked: false}, nil
+	}
+	if err != nil {
+		message := userMessage("Sign-out could not be completed. Try again.")
+		s.logger.Error("chatgpt sign-out did not complete", s.failureAttrs(message, err)...)
+		return SignOutResult{}, message
+	}
+	return SignOutResult{Revoked: true}, nil
+}
+
 func (s *ConnectionsService) AcknowledgeChatGPTWelcome(ctx context.Context, connectionID string) error {
-	if err := s.accounts.AcknowledgeWelcome(ctx, connectionID); err != nil {
+	if err := s.session.AcknowledgeWelcome(ctx, connectionID); err != nil {
 		s.logger.Error("acknowledge chatgpt welcome", "connection", connectionID, "error", err)
 		return userMessage("That could not be saved.")
 	}
 	return nil
+}
+
+// failureAttrs keeps the error for development, because it holds the request id of OpenAI.
+func (s *ConnectionsService) failureAttrs(reason userMessage, err error) []any {
+	attrs := []any{"reason", string(reason)}
+	if s.isDevelopment() {
+		attrs = append(attrs, "error", err)
+	}
+	return attrs
 }
 
 func chatGPTConnection(account openai.Account) ConnectionDTO {

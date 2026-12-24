@@ -115,8 +115,11 @@ func newChatGPTGenerator(t *testing.T, server fakeChatGPTServer) chatGPTGenerato
 	t.Cleanup(endpoint.Close)
 	return chatGPTGenerator{
 		responses: openai.NewResponses(openai.ResponsesOptions{
-			Accounts: openai.NewAccounts(records, chatGPTSecrets{Secrets: secrets}, func() time.Time {
-				return savedAt
+			Session: openai.NewSession(openai.SessionOptions{
+				Accounts: openai.NewAccounts(records, chatGPTSecrets{Secrets: secrets}),
+				Now: func() time.Time {
+					return savedAt
+				},
 			}),
 			BaseURL:    endpoint.URL + "/v1",
 			HTTPClient: endpoint.Client(),

@@ -17,14 +17,14 @@ import (
 const responseTimeout = 2 * time.Minute
 
 type ResponsesOptions struct {
-	Accounts *Accounts
+	Session *Session
 
 	BaseURL    string
 	HTTPClient *http.Client
 }
 
 type Responses struct {
-	accounts   *Accounts
+	session    *Session
 	models     modelCatalog
 	baseURL    string
 	httpClient *http.Client
@@ -63,7 +63,7 @@ func NewResponses(opts ResponsesOptions) *Responses {
 	}
 	baseURL := cmp.Or(opts.BaseURL, resource)
 	return &Responses{
-		accounts: opts.Accounts,
+		session: opts.Session,
 		models: modelCatalog{
 			baseURL:    baseURL,
 			httpClient: &client,
@@ -78,10 +78,21 @@ func (r *Responses) Stream(ctx context.Context, req ResponseRequest, onDelta fun
 	ctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
 
-	token, err := r.accounts.accessToken(ctx)
+	access, err := r.session.ensureAccess(ctx)
 	if err != nil {
 		return Response{}, fmt.Errorf("asking ChatGPT: %w", err)
 	}
+	ctx, release := access.bind(ctx)
+	defer release()
+
+	response, err := r.ask(ctx, access.token, req, onDelta)
+	if err != nil && errors.Is(context.Cause(ctx), errSignedOut) {
+		return Response{}, fmt.Errorf("asking ChatGPT: %w: %w", ErrSignInRequired, errSignedOut)
+	}
+	return response, err
+}
+
+func (r *Responses) ask(ctx context.Context, token string, req ResponseRequest, onDelta func(ResponseDelta)) (Response, error) {
 	model, err := r.models.defaultModel(ctx, token)
 	if err != nil {
 		return Response{}, fmt.Errorf("asking ChatGPT: %w", err)

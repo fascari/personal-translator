@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
-	"net/http"
 	"sync"
 	"time"
 
@@ -25,26 +24,22 @@ type HostIDs interface {
 }
 
 type Options struct {
-	Accounts    *Accounts
+	Session     *Session
 	HostIDs     HostIDs
 	OpenBrowser func(url string) error
 	AgentName   string
 
-	Issuer        string
-	HTTPClient    *http.Client
 	SignInTimeout time.Duration
-	Now           func() time.Time
 }
 
 type Auth struct {
+	session     *Session
 	accounts    *Accounts
 	hostIDs     HostIDs
 	openBrowser func(url string) error
 	agentName   string
-	issuer      string
-	httpClient  *http.Client
+	server      tokenServer
 	timeout     time.Duration
-	now         func() time.Time
 
 	mu      sync.Mutex
 	closed  bool
@@ -57,30 +52,15 @@ type attempt struct {
 }
 
 func New(opts Options) *Auth {
-	a := &Auth{
-		accounts:    opts.Accounts,
+	return &Auth{
+		session:     opts.Session,
+		accounts:    opts.Session.accounts,
 		hostIDs:     opts.HostIDs,
 		openBrowser: opts.OpenBrowser,
 		agentName:   opts.AgentName,
-		issuer:      cmp.Or(opts.Issuer, defaultIssuer),
+		server:      opts.Session.server,
 		timeout:     cmp.Or(opts.SignInTimeout, defaultTimeout),
-		now:         opts.Now,
 	}
-	if a.now == nil {
-		a.now = time.Now
-	}
-	client := http.Client{
-		Timeout: httpTimeout,
-		CheckRedirect: func(*http.Request, []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
-	if opts.HTTPClient != nil {
-		client = *opts.HTTPClient
-	}
-	client.Transport = documentTransport{next: cmp.Or(client.Transport, http.DefaultTransport)}
-	a.httpClient = &client
-	return a
 }
 
 func (a *Auth) SignIn(ctx context.Context) (Account, error) {
@@ -103,7 +83,7 @@ func (a *Auth) SignIn(ctx context.Context) (Account, error) {
 		return Account{}, fmt.Errorf("signing in to ChatGPT: %w", err)
 	}
 
-	account, err := a.accounts.save(context.WithoutCancel(ctx), saved, granted)
+	account, err := a.session.adopt(context.WithoutCancel(ctx), saved, granted)
 	if err != nil {
 		return Account{}, fmt.Errorf("signing in to ChatGPT: %w", err)
 	}
@@ -150,7 +130,7 @@ func (a *Auth) begin(ctx context.Context) (signInCtx context.Context, end func()
 	}
 	a.running = running
 
-	return oidc.ClientContext(ctx, a.httpClient), func() {
+	return oidc.ClientContext(ctx, a.server.httpClient), func() {
 		stopTimer()
 		cancel(nil)
 
@@ -161,30 +141,30 @@ func (a *Auth) begin(ctx context.Context) (signInCtx context.Context, end func()
 	}, nil
 }
 
-func (a *Auth) authorize(ctx context.Context, saved savedAccount) (session, error) {
+func (a *Auth) authorize(ctx context.Context, saved savedAccount) (grant, error) {
 	hint, err := a.accounts.idTokenHint(saved)
 	if err != nil {
-		return session{}, err
+		return grant{}, err
 	}
-	provider, err := oidc.NewProvider(ctx, a.issuer)
+	provider, err := oidc.NewProvider(ctx, a.server.issuer)
 	if err != nil {
-		return session{}, fmt.Errorf("discovering %s: %w", a.issuer, err)
+		return grant{}, fmt.Errorf("discovering %s: %w", a.server.issuer, err)
 	}
 	hostID, err := a.hostIDs.EnsureHostID(ctx)
 	if err != nil {
-		return session{}, fmt.Errorf("reading the host id: %w", err)
+		return grant{}, fmt.Errorf("reading the host id: %w", err)
 	}
 
 	lb, err := listen(ctx, rand.Text())
 	if err != nil {
-		return session{}, err
+		return grant{}, err
 	}
 	defer lb.Close()
 
 	auth := authorization{
 		provider:    provider,
+		server:      a.server,
 		saved:       saved,
-		now:         a.now,
 		redirectURI: lb.redirectURI,
 		state:       lb.state,
 		nonce:       rand.Text(),
@@ -196,12 +176,12 @@ func (a *Auth) authorize(ctx context.Context, saved savedAccount) (session, erro
 		idToken:   hint,
 	}))
 	if err := a.openBrowser(entrance); err != nil {
-		return session{}, fmt.Errorf("opening the browser: %w", err)
+		return grant{}, fmt.Errorf("opening the browser: %w", err)
 	}
 
 	callback, err := lb.Wait(ctx)
 	if err != nil {
-		return session{}, err
+		return grant{}, err
 	}
 	return auth.redeem(ctx, callback)
 }

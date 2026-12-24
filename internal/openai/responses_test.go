@@ -117,7 +117,7 @@ func (f *fakeResponses) client(t *testing.T) *Responses {
 	_, err := h.signIn()
 	require.NoError(t, err)
 	return NewResponses(ResponsesOptions{
-		Accounts:   h.accounts,
+		Session:    h.session,
 		BaseURL:    f.server.URL + "/v1",
 		HTTPClient: f.server.Client(),
 	})
@@ -399,6 +399,29 @@ func TestResponses_Stream_ShouldStopWithItsContext(t *testing.T) {
 	require.Len(t, fake.requests(), 2)
 }
 
+func TestResponses_Stream_ShouldStopWhenTheAccountSignsOut(t *testing.T) {
+	fake := newFakeResponses(t)
+	fake.body = responseFile(t, "stream_unfinished.sse")
+	fake.stall = true
+	h := newHarness(t, newRegistration())
+	account, err := h.signIn()
+	require.NoError(t, err)
+	client := NewResponses(ResponsesOptions{
+		Session:    h.session,
+		BaseURL:    fake.server.URL + "/v1",
+		HTTPClient: fake.server.Client(),
+	})
+
+	var signOutErr error
+	_, err = client.Stream(t.Context(), translationRequest(), func(ResponseDelta) {
+		signOutErr = h.session.SignOut(t.Context(), account.ConnectionID)
+	})
+
+	require.NoError(t, signOutErr)
+	require.ErrorIs(t, err, ErrSignInRequired)
+	require.ErrorIs(t, err, errSignedOut)
+}
+
 func TestResponses_Stream_ShouldReportAnUnreachableServer(t *testing.T) {
 	fake := newFakeResponses(t)
 	client := fake.client(t)
@@ -412,7 +435,7 @@ func TestResponses_Stream_ShouldReportAnUnreachableServer(t *testing.T) {
 func TestResponses_Stream_ShouldSendNothingWithoutAnAccount(t *testing.T) {
 	fake := newFakeResponses(t)
 	client := NewResponses(ResponsesOptions{
-		Accounts:   newHarness(t, newRegistration()).accounts,
+		Session:    newHarness(t, newRegistration()).session,
 		BaseURL:    fake.server.URL + "/v1",
 		HTTPClient: fake.server.Client(),
 	})

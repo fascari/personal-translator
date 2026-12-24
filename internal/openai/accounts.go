@@ -43,7 +43,6 @@ type Account struct {
 type Accounts struct {
 	records Records
 	secrets Secrets
-	now     func() time.Time
 }
 
 type accountMetadata struct {
@@ -53,21 +52,23 @@ type accountMetadata struct {
 	Name                string `json:"name,omitempty"`
 	PlanUsageEnabled    bool   `json:"plan_usage_enabled"`
 	WelcomeAcknowledged bool   `json:"welcome_acknowledged"`
+	SignedOut           bool   `json:"signed_out,omitempty"`
 }
 
 type credentials struct {
-	ClientID  string    `json:"client_id"`
-	Subject   string    `json:"sub"`
-	Identity  string    `json:"identity"`
-	Access    string    `json:"access"`
-	Refresh   string    `json:"refresh"`
-	Type      string    `json:"type"`
-	Scopes    []string  `json:"scopes"`
-	ExpiresAt time.Time `json:"expires_at"`
-	SavedAt   time.Time `json:"saved_at"`
+	ClientID          string    `json:"client_id"`
+	Subject           string    `json:"sub"`
+	Identity          string    `json:"identity"`
+	Access            string    `json:"access"`
+	Refresh           string    `json:"refresh"`
+	Type              string    `json:"type"`
+	Scopes            []string  `json:"scopes"`
+	ExpiresAt         time.Time `json:"expires_at"`
+	EarliestRefreshAt time.Time `json:"earliest_refresh_at,omitzero"`
+	SavedAt           time.Time `json:"saved_at"`
 }
 
-type session struct {
+type grant struct {
 	email       string
 	name        string
 	credentials credentials
@@ -78,11 +79,10 @@ type savedAccount struct {
 	metadata accountMetadata
 }
 
-func NewAccounts(records Records, secrets Secrets, now func() time.Time) *Accounts {
+func NewAccounts(records Records, secrets Secrets) *Accounts {
 	return &Accounts{
 		records: records,
 		secrets: secrets,
-		now:     now,
 	}
 }
 
@@ -94,63 +94,11 @@ func (a *Accounts) List(ctx context.Context) ([]Account, error) {
 
 	var accounts []Account
 	for _, s := range saved {
-		_, err := a.activeCredentials(s.record)
-		if err != nil && !errors.Is(err, ErrSignInRequired) {
-			return nil, fmt.Errorf("listing ChatGPT accounts: %w", err)
+		if !s.metadata.SignedOut {
+			accounts = append(accounts, s.account())
 		}
-		s.record.NeedsSignIn = err != nil
-		accounts = append(accounts, s.account())
 	}
 	return accounts, nil
-}
-
-func (a *Accounts) AcknowledgeWelcome(ctx context.Context, id string) error {
-	record, err := a.records.Fetch(ctx, id)
-	if err != nil {
-		return fmt.Errorf("acknowledging the welcome of account %s: %w", id, err)
-	}
-	saved, err := newSavedAccount(record)
-	if err != nil {
-		return fmt.Errorf("acknowledging the welcome of account %s: %w", id, err)
-	}
-
-	saved.metadata.WelcomeAcknowledged = true
-	if err := a.saveRecord(ctx, saved); err != nil {
-		return fmt.Errorf("acknowledging the welcome of account %s: %w", id, err)
-	}
-	return nil
-}
-
-func (a *Accounts) accessToken(ctx context.Context) (string, error) {
-	saved, err := a.current(ctx)
-	if errors.Is(err, errNoAccount) {
-		return "", fmt.Errorf("reading the access token: %w: %w", ErrSignInRequired, err)
-	}
-	if err != nil {
-		return "", fmt.Errorf("reading the access token: %w", err)
-	}
-	creds, err := a.activeCredentials(saved.record)
-	if err != nil {
-		return "", fmt.Errorf("reading the access token: %w", err)
-	}
-	if !saved.metadata.PlanUsageEnabled {
-		return "", fmt.Errorf("reading the access token of account %s: %w", saved.record.ID, ErrPlanUsageOff)
-	}
-	return creds.Access, nil
-}
-
-func (a *Accounts) activeCredentials(r Record) (credentials, error) {
-	creds, err := a.credentials(r.ID)
-	if needsSignIn(err) {
-		return credentials{}, fmt.Errorf("%w: %w", ErrSignInRequired, err)
-	}
-	if err != nil {
-		return credentials{}, err
-	}
-	if r.NeedsSignIn || creds.expired(a.now()) {
-		return credentials{}, fmt.Errorf("using the credentials of account %s: %w", r.ID, ErrSignInRequired)
-	}
-	return creds, nil
 }
 
 func (a *Accounts) saved(ctx context.Context) ([]savedAccount, error) {
@@ -170,6 +118,14 @@ func (a *Accounts) saved(ctx context.Context) ([]savedAccount, error) {
 	return saved, nil
 }
 
+func (a *Accounts) account(ctx context.Context, id string) (savedAccount, error) {
+	record, err := a.records.Fetch(ctx, id)
+	if err != nil {
+		return savedAccount{}, err
+	}
+	return newSavedAccount(record)
+}
+
 func (a *Accounts) current(ctx context.Context) (savedAccount, error) {
 	saved, err := a.saved(ctx)
 	if err != nil {
@@ -181,35 +137,31 @@ func (a *Accounts) current(ctx context.Context) (savedAccount, error) {
 	return saved[0], nil
 }
 
-func (a *Accounts) save(ctx context.Context, previous savedAccount, s session) (Account, error) {
-	creds := s.credentials
+func (a *Accounts) save(ctx context.Context, previous savedAccount, g grant) (Account, error) {
+	creds := g.credentials
 	next := savedAccount{
 		record: Record{
 			ID:         cmp.Or(previous.record.ID, rand.Text()),
 			ExternalID: creds.ClientID + "|" + creds.Subject,
-			Label:      cmp.Or(s.email, s.name, "ChatGPT account"),
+			Label:      cmp.Or(g.email, g.name, "ChatGPT account"),
 		},
 		metadata: accountMetadata{
 			ClientID:            creds.ClientID,
 			Subject:             creds.Subject,
-			Email:               s.email,
-			Name:                s.name,
+			Email:               g.email,
+			Name:                g.name,
 			PlanUsageEnabled:    creds.allowPlanUsage(),
 			WelcomeAcknowledged: previous.metadata.WelcomeAcknowledged,
 		},
 	}
 	id := next.record.ID
 
-	secret, err := json.Marshal(creds)
-	if err != nil {
-		return Account{}, fmt.Errorf("encoding the credentials of account %s: %w", id, err)
-	}
 	replaced, err := a.secrets.Fetch(id)
 	if err != nil && !errors.Is(err, ErrNotFound) {
 		return Account{}, fmt.Errorf("reading the credentials of account %s: %w", id, err)
 	}
-	if err := a.secrets.Save(id, secret); err != nil {
-		return Account{}, fmt.Errorf("saving the credentials of account %s: %w", id, err)
+	if err := a.saveCredentials(id, creds); err != nil {
+		return Account{}, err
 	}
 	if err := a.saveRecord(ctx, next); err != nil {
 		return Account{}, errors.Join(
@@ -244,14 +196,59 @@ func (a *Accounts) saveRecord(ctx context.Context, s savedAccount) error {
 	return a.records.Save(ctx, s.record)
 }
 
-// credentials drops the decoding error, because its text can quote the secret.
+func (a *Accounts) saveCredentials(id string, creds credentials) error {
+	secret, err := json.Marshal(creds)
+	if err != nil {
+		return fmt.Errorf("encoding the credentials of account %s: %w", id, err)
+	}
+	if err := a.secrets.Save(id, secret); err != nil {
+		return fmt.Errorf("saving the credentials of account %s: %w", id, err)
+	}
+	return nil
+}
+
+func (a *Accounts) requireSignIn(ctx context.Context, s savedAccount) error {
+	s.record.NeedsSignIn = true
+	if err := a.saveRecord(ctx, s); err != nil {
+		return fmt.Errorf("marking account %s for a sign-in: %w", s.record.ID, err)
+	}
+	return nil
+}
+
+func (a *Accounts) signOut(ctx context.Context, s savedAccount) error {
+	signedOut := s
+	signedOut.metadata.SignedOut = true
+	if err := a.requireSignIn(ctx, signedOut); err != nil {
+		return err
+	}
+	if err := a.secrets.Delete(s.record.ID); err != nil {
+		return errors.Join(
+			fmt.Errorf("deleting the credentials of account %s: %w", s.record.ID, err),
+			a.saveRecord(ctx, s),
+		)
+	}
+	return nil
+}
+
 func (a *Accounts) credentials(id string) (credentials, error) {
+	creds, err := a.storedCredentials(id)
+	if err != nil {
+		return credentials{}, err
+	}
+	if creds.Access == "" {
+		return credentials{}, fmt.Errorf("reading the credentials of account %s: %w", id, errCorruptCredentials)
+	}
+	return creds, nil
+}
+
+// storedCredentials drops the decoding error, because its text can quote the secret.
+func (a *Accounts) storedCredentials(id string) (credentials, error) {
 	secret, err := a.secrets.Fetch(id)
 	if err != nil {
 		return credentials{}, fmt.Errorf("reading the credentials of account %s: %w", id, err)
 	}
 	var creds credentials
-	if json.Unmarshal(secret, &creds) != nil || creds.Access == "" {
+	if json.Unmarshal(secret, &creds) != nil {
 		return credentials{}, fmt.Errorf("reading the credentials of account %s: %w", id, errCorruptCredentials)
 	}
 	return creds, nil
@@ -261,7 +258,7 @@ func (a *Accounts) idTokenHint(s savedAccount) (string, error) {
 	if s.isEmpty() {
 		return "", nil
 	}
-	creds, err := a.credentials(s.record.ID)
+	creds, err := a.storedCredentials(s.record.ID)
 	if err != nil && !needsSignIn(err) {
 		return "", err
 	}
@@ -278,6 +275,22 @@ func (c credentials) allowPlanUsage() bool {
 
 func (c credentials) expired(now time.Time) bool {
 	return !now.Before(c.ExpiresAt)
+}
+
+func (c credentials) refreshDue(now time.Time) bool {
+	if c.expired(now) {
+		return true
+	}
+	return !now.Before(c.ExpiresAt.Add(-refreshMargin)) && !now.Before(c.EarliestRefreshAt)
+}
+
+func (c credentials) withoutTokens() credentials {
+	return credentials{
+		ClientID: c.ClientID,
+		Subject:  c.Subject,
+		Identity: c.Identity,
+		SavedAt:  c.SavedAt,
+	}
 }
 
 func newSavedAccount(r Record) (savedAccount, error) {

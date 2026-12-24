@@ -135,5 +135,9 @@ func TestNewAppOptions_ShouldCloseSignInAndDatabaseOnShutdown(t *testing.T) {
 
 	require.Error(t, signInErr)
 	require.Contains(t, logs.String(), openai.ErrClosed.Error())
+	logs.Reset()
+	_, signOutErr := svc.SignOutChatGPT(t.Context(), "CONN001")
+	require.Error(t, signOutErr)
+	require.Contains(t, logs.String(), openai.ErrClosed.Error())
 	require.NoFileExists(t, filepath.Join(dir, databaseFile+"-wal"))
 }

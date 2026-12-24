@@ -29,6 +29,7 @@ type harness struct {
 	t          *testing.T
 	auth       *Auth
 	accounts   *Accounts
+	session    *Session
 	fake       *fakeAuth
 	records    *memoryRecords
 	secrets    *memorySecrets
@@ -54,24 +55,33 @@ func newHarness(t *testing.T, sc scenario) *harness {
 		now:     fixedNow,
 	}
 	h.fake.set(sc)
-	h.accounts = NewAccounts(h.records, h.secrets, h.clock)
+	h.accounts = NewAccounts(h.records, h.secrets)
+	h.session = h.newSession()
 	h.open = h.followRedirect
 	h.auth = h.newAuth()
 	return h
 }
 
+func (h *harness) newSession() *Session {
+	s := NewSession(SessionOptions{
+		Accounts:   h.accounts,
+		Issuer:     h.fake.server.URL,
+		HTTPClient: h.httpClient,
+		Now:        h.clock,
+	})
+	s.server.backoff = time.Millisecond
+	return s
+}
+
 func (h *harness) newAuth() *Auth {
 	return New(Options{
-		Accounts: h.accounts,
-		HostIDs:  fixedHostID{},
+		Session: h.session,
+		HostIDs: fixedHostID{},
 		OpenBrowser: func(entrance string) error {
 			return h.open(entrance)
 		},
 		AgentName:     agentName,
-		Issuer:        h.fake.server.URL,
-		HTTPClient:    h.httpClient,
 		SignInTimeout: h.timeout,
-		Now:           h.clock,
 	})
 }
 
@@ -386,7 +396,7 @@ func TestAuth_Close_ShouldWaitForTheRunningSignIn(t *testing.T) {
 func TestAuth_SignIn_ShouldNotCallASlowServerAUserTimeout(t *testing.T) {
 	h := newHarness(t, newRegistration())
 	h.httpClient = &http.Client{Timeout: time.Nanosecond}
-	h.auth = h.newAuth()
+	h.restart()
 
 	_, err := h.signIn()
 
@@ -480,5 +490,5 @@ func (h *harness) requireLoopbackClosed() {
 }
 
 func TestNew_ShouldGiveTheUserTenMinutesByDefault(t *testing.T) {
-	require.Equal(t, 10*time.Minute, New(Options{}).timeout)
+	require.Equal(t, 10*time.Minute, New(Options{Session: NewSession(SessionOptions{})}).timeout)
 }

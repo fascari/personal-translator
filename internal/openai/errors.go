@@ -13,7 +13,7 @@ var (
 	ErrSignInInProgress       = errors.New("a sign-in is already in progress")
 	ErrSignInCancelled        = errors.New("the sign-in was cancelled")
 	ErrSignInTimedOut         = errors.New("the sign-in timed out")
-	ErrClosed                 = errors.New("sign-in is closed")
+	ErrClosed                 = errors.New("the ChatGPT session is closed")
 	ErrAccessDenied           = errors.New("access was denied in the browser")
 	ErrAuthorizationFailed    = errors.New("authorization failed")
 	ErrRegistrationIncomplete = errors.New("sign-in returned no client id")
@@ -33,9 +33,13 @@ var (
 	ErrInterrupted            = errors.New("the response stream was interrupted")
 	ErrUnreadableModels       = errors.New("the model list cannot be read")
 	ErrNoModel                = errors.New("no model is available")
+	ErrClientRejected         = errors.New("the registered client was rejected")
+	ErrNotRevoked             = errors.New("the session was not confirmed as revoked")
 
 	errNoAccount          = errors.New("no saved account")
 	errCorruptCredentials = errors.New("corrupt credentials")
+	errSignedOut          = errors.New("the account signed out")
+	errNoRevocation       = errors.New("the server has no revocation endpoint")
 	errLoopbackStopped    = errors.New("the sign-in listener stopped")
 )
 
@@ -84,15 +88,37 @@ func (e ResponseError) class() error {
 	}
 }
 
+func (e ResponseError) tokenClass() error {
+	switch e.Code {
+	case "invalid_grant", "invalid_refresh_token", "token_expired",
+		"refresh_token_expired", "refresh_token_invalidated", "refresh_token_reused":
+		return ErrSignInRequired
+	case "invalid_client":
+		return ErrClientRejected
+	}
+	if e.Status == http.StatusTooManyRequests || e.Status >= http.StatusInternalServerError {
+		return ErrUnavailable
+	}
+	return ErrRequestRejected
+}
+
 func errorCode(body []byte) string {
 	var document struct {
-		Code  string `json:"code"`
-		Error struct {
-			Code string `json:"code"`
-		} `json:"error"`
+		Code  string          `json:"code"`
+		Error json.RawMessage `json:"error"`
 	}
 	if json.Unmarshal(body, &document) != nil {
 		return ""
 	}
-	return cmp.Or(document.Error.Code, document.Code)
+	var code string
+	if json.Unmarshal(document.Error, &code) == nil {
+		return cmp.Or(code, document.Code)
+	}
+	var nested struct {
+		Code string `json:"code"`
+	}
+	if json.Unmarshal(document.Error, &nested) != nil {
+		return document.Code
+	}
+	return cmp.Or(nested.Code, document.Code)
 }

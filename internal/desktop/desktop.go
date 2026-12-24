@@ -56,28 +56,29 @@ func newAppOptions(ctx context.Context, opts Options) (application.Options, erro
 	accounts := openai.NewAccounts(
 		chatGPTRecords{store: connection.NewStore(db, time.Now)},
 		chatGPTSecrets{Secrets: opts.Secrets},
-		time.Now,
 	)
+	session := openai.NewSession(openai.SessionOptions{Accounts: accounts})
 	chatgpt := openai.New(openai.Options{
-		Accounts: accounts,
-		HostIDs:  settings.New(db),
+		Session: session,
+		HostIDs: settings.New(db),
 		OpenBrowser: func(url string) error {
 			return application.Get().Browser.OpenURL(url)
 		},
 		AgentName: appName,
 	})
 
+	isDevelopment := sync.OnceValue(func() bool {
+		return application.Get().Env.Info().Debug
+	})
 	translations := NewTranslationsService(TranslationsOptions{
 		Translator: translate.New(chatGPTGenerator{
-			responses: openai.NewResponses(openai.ResponsesOptions{Accounts: accounts}),
+			responses: openai.NewResponses(openai.ResponsesOptions{Session: session}),
 		}),
 		Emit: func(delta TranslationDeltaDTO) {
 			application.Get().Event.Emit(translationDeltaEvent, delta)
 		},
-		Logger: opts.Logger,
-		IsDevelopment: sync.OnceValue(func() bool {
-			return application.Get().Env.Info().Debug
-		}),
+		Logger:        opts.Logger,
+		IsDevelopment: isDevelopment,
 	})
 
 	return application.Options{
@@ -85,7 +86,13 @@ func newAppOptions(ctx context.Context, opts Options) (application.Options, erro
 		Description: "Translate and improve text in your own voice",
 		Logger:      newWailsLogger(opts.Logger),
 		Services: []application.Service{
-			application.NewService(NewConnectionsService(chatgpt, accounts, opts.Logger)),
+			application.NewService(NewConnectionsService(ConnectionsOptions{
+				SignIn:        chatgpt,
+				Session:       session,
+				Accounts:      accounts,
+				Logger:        opts.Logger,
+				IsDevelopment: isDevelopment,
+			})),
 			application.NewService(translations),
 		},
 		Assets: application.AssetOptions{
@@ -95,8 +102,9 @@ func newAppOptions(ctx context.Context, opts Options) (application.Options, erro
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
 		OnShutdown: func() {
-			// Wails does not cancel bound calls on quit, so a sign-in could still be saving.
+			// Wails does not cancel bound calls on quit, so a sign-in or a refresh could still be saving.
 			chatgpt.Close()
+			session.Close()
 			if err := db.Close(); err != nil {
 				opts.Logger.Error("close the app database", "error", err)
 			}

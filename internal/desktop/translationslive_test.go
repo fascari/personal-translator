@@ -30,11 +30,12 @@ func TestTranslationsService_Translate_ShouldTranslateWithTheRealChatGPT(t *test
 	})
 	h := newTranslationHarness(chatGPTGenerator{
 		responses: openai.NewResponses(openai.ResponsesOptions{
-			Accounts: openai.NewAccounts(
-				chatGPTRecords{store: connection.NewStore(db, time.Now)},
-				chatGPTSecrets{Secrets: keychain.New("com.fascari.personaltranslator")},
-				time.Now,
-			),
+			Session: openai.NewSession(openai.SessionOptions{
+				Accounts: openai.NewAccounts(
+					chatGPTRecords{store: connection.NewStore(db, time.Now)},
+					chatGPTSecrets{Secrets: keychain.New("com.fascari.personaltranslator")},
+				),
+			}),
 		}),
 	}, true)
 

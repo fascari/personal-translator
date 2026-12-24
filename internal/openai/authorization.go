@@ -6,24 +6,22 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
-	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
 )
 
 const (
-	dynamicClientID  = "dynamic_agent_client"
-	resource         = "https://api.openai.com/v1"
-	planUsageScope   = "chatgpt.tokens.use.direct"
-	requestedScopes  = "openid profile email offline_access resource.invoke " + planUsageScope
-	maxTokenLifetime = 24 * time.Hour
+	dynamicClientID = "dynamic_agent_client"
+	resource        = "https://api.openai.com/v1"
+	planUsageScope  = "chatgpt.tokens.use.direct"
+	requestedScopes = "openid profile email offline_access resource.invoke " + planUsageScope
 )
 
 type authorization struct {
 	provider    *oidc.Provider
+	server      tokenServer
 	saved       savedAccount
-	now         func() time.Time
 	redirectURI string
 	state       string
 	nonce       string
@@ -58,31 +56,32 @@ func (z authorization) url(hints authorizeHints) string {
 	return z.config(z.saved.metadata.ClientID).AuthCodeURL(z.state, opts...)
 }
 
-func (z authorization) redeem(ctx context.Context, callback url.Values) (session, error) {
+func (z authorization) redeem(ctx context.Context, callback url.Values) (grant, error) {
 	switch code := callback.Get("error"); code {
 	case "":
 	case "access_denied":
-		return session{}, ErrAccessDenied
+		return grant{}, ErrAccessDenied
 	default:
-		return session{}, fmt.Errorf("%w: %q", ErrAuthorizationFailed, code)
+		return grant{}, fmt.Errorf("%w: %q", ErrAuthorizationFailed, code)
 	}
 
 	clientID, err := z.clientID(callback.Get("client_id"))
 	if err != nil {
-		return session{}, err
+		return grant{}, err
 	}
 	code := callback.Get("code")
 	if code == "" {
-		return session{}, fmt.Errorf("%w: the callback has no code", ErrAuthorizationFailed)
+		return grant{}, fmt.Errorf("%w: the callback has no code", ErrAuthorizationFailed)
 	}
 
 	token, err := z.exchange(ctx, clientID, code)
 	if err != nil {
-		return session{}, err
+		return grant{}, err
 	}
-	expiresAt, err := z.expiry(token)
+	now := z.server.now()
+	expiresAt, err := tokenExpiry(now, token.ExpiresIn)
 	if err != nil {
-		return session{}, err
+		return grant{}, err
 	}
 	rawIDToken, _ := token.Extra("id_token").(string)
 	id, err := idTokenVerifier{
@@ -90,26 +89,32 @@ func (z authorization) redeem(ctx context.Context, callback url.Values) (session
 		clientID: clientID,
 		nonce:    z.nonce,
 		subject:  z.saved.metadata.Subject,
-		now:      z.now,
+		now:      z.server.now,
 	}.verify(ctx, rawIDToken)
+	if errors.Is(err, ErrAccountMismatch) && token.RefreshToken != "" {
+		if revokeErr := z.server.revoke(ctx, clientID, token.RefreshToken); revokeErr != nil {
+			return grant{}, fmt.Errorf("%w, and its session may still be open: %w", err, revokeErr)
+		}
+	}
 	if err != nil {
-		return session{}, err
+		return grant{}, err
 	}
 
 	scope, _ := token.Extra("scope").(string)
-	return session{
+	return grant{
 		email: id.email,
 		name:  id.name,
 		credentials: credentials{
-			ClientID:  clientID,
-			Subject:   id.subject,
-			Identity:  rawIDToken,
-			Access:    token.AccessToken,
-			Refresh:   token.RefreshToken,
-			Type:      token.Type(),
-			Scopes:    strings.Fields(scope),
-			ExpiresAt: expiresAt,
-			SavedAt:   z.now().UTC(),
+			ClientID:          clientID,
+			Subject:           id.subject,
+			Identity:          rawIDToken,
+			Access:            token.AccessToken,
+			Refresh:           token.RefreshToken,
+			Type:              token.Type(),
+			Scopes:            strings.Fields(scope),
+			ExpiresAt:         expiresAt,
+			EarliestRefreshAt: earliestRefresh(token.Extra("earliest_refresh_at"), now, expiresAt),
+			SavedAt:           now.UTC(),
 		},
 	}, nil
 }
@@ -171,11 +176,4 @@ func withoutBody(err error) error {
 		return transport
 	}
 	return ErrInvalidTokenResponse
-}
-
-func (z authorization) expiry(token *oauth2.Token) (time.Time, error) {
-	if token.ExpiresIn <= 0 || token.ExpiresIn > int64(maxTokenLifetime/time.Second) {
-		return time.Time{}, fmt.Errorf("%w: expires_in is %d", ErrInvalidTokenResponse, token.ExpiresIn)
-	}
-	return z.now().Add(time.Duration(token.ExpiresIn) * time.Second).UTC(), nil
 }

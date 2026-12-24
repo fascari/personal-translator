@@ -63,18 +63,28 @@ type scenario struct {
 	keysBody         string
 	extraAudience    string
 	authorizedParty  string
+	earliestRefresh  any
+	refreshStatus    int
+	refreshError     string
+	refreshBody      string
+	refreshScope     string
+	refreshGate      chan struct{}
+	refreshReached   chan struct{}
+	revokeStatuses   []int
+	noRevocation     bool
 }
 
 type fakeAuth struct {
 	server *httptest.Server
 
-	mu         sync.Mutex
-	scenario   scenario
-	nonce      string
-	challenge  string
-	issued     int
-	idToken    string
-	tokenForms []url.Values
+	mu          sync.Mutex
+	scenario    scenario
+	nonce       string
+	challenge   string
+	issued      int
+	idToken     string
+	tokenForms  []url.Values
+	revokeForms []url.Values
 }
 
 func newTestKey() *rsa.PrivateKey {
@@ -97,6 +107,7 @@ func newFakeAuth(t *testing.T) *fakeAuth {
 	mux.HandleFunc("GET /.well-known/openid-configuration", f.discovery)
 	mux.HandleFunc("GET /jwks", f.keys)
 	mux.HandleFunc("POST /token", f.token)
+	mux.HandleFunc("POST /revoke", f.revoke)
 	f.server = httptest.NewServer(mux)
 	t.Cleanup(f.server.Close)
 	return f
@@ -108,13 +119,18 @@ func (f *fakeAuth) discovery(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, status, map[string]string{"detail": leakedToken})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	document := map[string]any{
 		"issuer":                                f.server.URL,
 		"authorization_endpoint":                f.server.URL + "/authorize",
 		"token_endpoint":                        f.server.URL + "/token",
 		"jwks_uri":                              f.server.URL + "/jwks",
 		"id_token_signing_alg_values_supported": []string{"RS256"},
-	})
+		"revocation_endpoint":                   f.server.URL + "/revoke",
+	}
+	if f.current().noRevocation {
+		delete(document, "revocation_endpoint")
+	}
+	writeJSON(w, http.StatusOK, document)
 }
 
 func (f *fakeAuth) keys(w http.ResponseWriter, _ *http.Request) {
@@ -143,6 +159,11 @@ func (f *fakeAuth) keys(w http.ResponseWriter, _ *http.Request) {
 func (f *fakeAuth) token(w http.ResponseWriter, r *http.Request) {
 	if err := r.ParseForm(); err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	if r.PostForm.Get("grant_type") == "refresh_token" {
+		f.refresh(w, r)
 		return
 	}
 
@@ -189,7 +210,61 @@ func (f *fakeAuth) token(w http.ResponseWriter, r *http.Request) {
 		"expires_in":    cmp.Or(sc.expiresIn, 3600),
 		"scope":         cmp.Or(sc.scope, fullScope),
 		"id_token":      f.idToken,
+
+		"earliest_refresh_at": sc.earliestRefresh,
 	})
+}
+
+func (f *fakeAuth) refresh(w http.ResponseWriter, r *http.Request) {
+	sc := f.current()
+	if sc.refreshGate != nil {
+		sc.refreshReached <- struct{}{}
+		<-sc.refreshGate
+	}
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.tokenForms = append(f.tokenForms, r.PostForm)
+	w.Header().Set("x-request-id", requestID001)
+	if sc.refreshStatus != 0 {
+		writeJSON(w, sc.refreshStatus, map[string]string{
+			"error":             sc.refreshError,
+			"error_description": leakedToken,
+		})
+		return
+	}
+	if sc.refreshBody != "" {
+		_, _ = w.Write([]byte(sc.refreshBody))
+		return
+	}
+	if r.PostForm.Get("refresh_token") != fmt.Sprintf("refresh_%03d", f.issued) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "refresh_token_reused"})
+		return
+	}
+	f.issued++
+	writeJSON(w, http.StatusOK, map[string]any{
+		"access_token":        fmt.Sprintf("access_%03d", f.issued),
+		"refresh_token":       fmt.Sprintf("refresh_%03d", f.issued),
+		"token_type":          "Bearer",
+		"expires_in":          3600,
+		"scope":               cmp.Or(sc.refreshScope, fullScope),
+		"earliest_refresh_at": sc.earliestRefresh,
+	})
+}
+
+func (f *fakeAuth) revoke(w http.ResponseWriter, r *http.Request) {
+	if err := r.ParseForm(); err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	attempt := len(f.revokeForms)
+	f.revokeForms = append(f.revokeForms, r.PostForm)
+	if attempt < len(f.scenario.revokeStatuses) {
+		w.WriteHeader(f.scenario.revokeStatuses[attempt])
+	}
 }
 
 func (f *fakeAuth) signIDToken(sc scenario, clientID string) string {
@@ -259,6 +334,12 @@ func (f *fakeAuth) requests() []url.Values {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return slices.Clone(f.tokenForms)
+}
+
+func (f *fakeAuth) revocations() []url.Values {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.revokeForms)
 }
 
 func (f *fakeAuth) lastIDToken() string {
@@ -397,6 +478,39 @@ func TestAuth_SignIn_ShouldKeepTheSavedAccountOnMismatch(t *testing.T) {
 			require.Equal(t, recordsBefore, h.records.all())
 		})
 	}
+}
+
+func TestAuth_SignIn_ShouldRevokeTheSessionOfAnotherAccount(t *testing.T) {
+	h := newHarness(t, newRegistration())
+	_, err := h.signIn()
+	require.NoError(t, err)
+
+	h.fake.set(scenario{subject: subject002})
+	_, err = h.signIn()
+
+	require.ErrorIs(t, err, ErrAccountMismatch)
+	require.Equal(t, []url.Values{
+		{
+			"token":           {"refresh_002"},
+			"token_type_hint": {"refresh_token"},
+			"client_id":       {clientID001},
+		},
+	}, h.fake.revocations())
+}
+
+func TestAuth_SignIn_ShouldSayWhenAnotherAccountMayStayOpen(t *testing.T) {
+	h := newHarness(t, newRegistration())
+	_, err := h.signIn()
+	require.NoError(t, err)
+
+	h.fake.set(scenario{
+		subject:        subject002,
+		revokeStatuses: []int{http.StatusBadRequest},
+	})
+	_, err = h.signIn()
+
+	require.ErrorIs(t, err, ErrAccountMismatch)
+	require.ErrorIs(t, err, ErrRequestRejected)
 }
 
 func TestAuth_SignIn_ShouldDescribeARefusedCodeWithoutItsBody(t *testing.T) {

@@ -24,6 +24,8 @@ type memorySecrets struct {
 	secrets    map[string][]byte
 	fetchErr   error
 	saveErr    error
+	deleteErr  error
+	fetches    int
 	beforeSave func()
 }
 
@@ -75,6 +77,7 @@ func (m *memorySecrets) Save(id string, secret []byte) error {
 }
 
 func (m *memorySecrets) Fetch(id string) ([]byte, error) {
+	m.fetches++
 	if m.fetchErr != nil {
 		return nil, m.fetchErr
 	}
@@ -86,6 +89,9 @@ func (m *memorySecrets) Fetch(id string) ([]byte, error) {
 }
 
 func (m *memorySecrets) Delete(id string) error {
+	if m.deleteErr != nil {
+		return m.deleteErr
+	}
 	delete(m.secrets, id)
 	return nil
 }
@@ -108,137 +114,34 @@ func TestAccounts_List_ShouldKeepTheSessionAfterARestart(t *testing.T) {
 	signedIn, err := h.signIn()
 	require.NoError(t, err)
 
-	accounts, err := NewAccounts(h.records, h.secrets, h.clock).List(t.Context())
+	accounts, err := NewAccounts(h.records, h.secrets).List(t.Context())
 
 	require.NoError(t, err)
 	require.Equal(t, []Account{signedIn}, accounts)
 	require.False(t, accounts[0].NeedsSignIn)
 }
 
-func TestAccounts_List_ShouldAskForSignInWithoutUsableTokens(t *testing.T) {
-	tests := []struct {
-		name  string
-		spoil func(h *harness, id string) error
-	}{
-		{
-			name: "should ask when the tokens are gone",
-			spoil: func(h *harness, id string) error {
-				return h.secrets.Delete(id)
-			},
-		},
-		{
-			name: "should ask when the tokens cannot be decoded",
-			spoil: func(h *harness, id string) error {
-				return h.secrets.Save(id, []byte("not json"))
-			},
-		},
-		{
-			name: "should ask when there is no access token",
-			spoil: func(h *harness, id string) error {
-				return h.secrets.Save(id, []byte("{}"))
-			},
-		},
-		{
-			name: "should ask when the record says so",
-			spoil: func(h *harness, _ string) error {
-				h.records.records[0].NeedsSignIn = true
-				return nil
-			},
-		},
-		{
-			name: "should ask when the access token has expired",
-			spoil: func(h *harness, _ string) error {
-				h.now = fixedNow.Add(time.Hour)
-				return nil
-			},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			h := newHarness(t, newRegistration())
-			signedIn, err := h.signIn()
-			require.NoError(t, err)
-			require.NoError(t, tt.spoil(h, signedIn.ConnectionID))
+func TestAccounts_List_ShouldNotReadTheKeychain(t *testing.T) {
+	h := newHarness(t, newRegistration())
+	signedIn, err := h.signIn()
+	require.NoError(t, err)
+	h.records.records[0].NeedsSignIn = true
+	h.secrets.fetches = 0
 
-			accounts, err := h.accounts.List(t.Context())
+	accounts, err := h.accounts.List(t.Context())
 
-			require.NoError(t, err)
-			require.Equal(t, []Account{
-				{
-					ConnectionID:     signedIn.ConnectionID,
-					Label:            email001,
-					Email:            email001,
-					PlanUsageEnabled: true,
-					NeedsSignIn:      true,
-					WelcomePending:   false,
-				},
-			}, accounts)
-		})
-	}
-}
-
-func TestAccounts_AccessToken_ShouldRefuseAnUnusableAccount(t *testing.T) {
-	noPlanUsage := newRegistration()
-	noPlanUsage.scope = "openid profile email offline_access resource.invoke"
-
-	tests := []struct {
-		name     string
-		scenario scenario
-		spoil    func(h *harness, id string)
-		wantErr  error
-	}{
+	require.NoError(t, err)
+	require.Equal(t, []Account{
 		{
-			name:     "should ask for a sign-in when the token has expired",
-			scenario: newRegistration(),
-			spoil: func(h *harness, _ string) {
-				h.now = fixedNow.Add(time.Hour)
-			},
-			wantErr: ErrSignInRequired,
+			ConnectionID:     signedIn.ConnectionID,
+			Label:            email001,
+			Email:            email001,
+			PlanUsageEnabled: true,
+			NeedsSignIn:      true,
+			WelcomePending:   false,
 		},
-		{
-			name:     "should ask for a sign-in when the token is gone",
-			scenario: newRegistration(),
-			spoil: func(h *harness, id string) {
-				require.NoError(h.t, h.secrets.Delete(id))
-			},
-			wantErr: ErrSignInRequired,
-		},
-		{
-			name:     "should ask for a sign-in when the record says so",
-			scenario: newRegistration(),
-			spoil: func(h *harness, _ string) {
-				h.records.records[0].NeedsSignIn = true
-			},
-			wantErr: ErrSignInRequired,
-		},
-		{
-			name:     "should report a locked keychain as it is",
-			scenario: newRegistration(),
-			spoil: func(h *harness, _ string) {
-				h.secrets.fetchErr = errSecrets
-			},
-			wantErr: errSecrets,
-		},
-		{
-			name:     "should not use a plan the user did not share",
-			scenario: noPlanUsage,
-			spoil:    func(*harness, string) {},
-			wantErr:  ErrPlanUsageOff,
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			h := newHarness(t, tt.scenario)
-			signedIn, err := h.signIn()
-			require.NoError(t, err)
-			tt.spoil(h, signedIn.ConnectionID)
-
-			token, err := h.accounts.accessToken(t.Context())
-
-			require.ErrorIs(t, err, tt.wantErr)
-			require.Empty(t, token)
-		})
-	}
+	}, accounts)
+	require.Zero(t, h.secrets.fetches)
 }
 
 func TestAuth_SignIn_ShouldStillHintTheAccountAfterTheTokenExpires(t *testing.T) {
@@ -255,43 +158,15 @@ func TestAuth_SignIn_ShouldStillHintTheAccountAfterTheTokenExpires(t *testing.T)
 	require.Equal(t, firstIDToken, h.authorize.Get("id_token_hint"))
 }
 
-func TestAccounts_AcknowledgeWelcome_ShouldShowTheWelcomeOnlyOnce(t *testing.T) {
-	h := newHarness(t, newRegistration())
-	signedIn, err := h.signIn()
-	require.NoError(t, err)
-	require.True(t, signedIn.WelcomePending)
-
-	require.NoError(t, h.accounts.AcknowledgeWelcome(t.Context(), signedIn.ConnectionID))
-	afterAck, err := h.accounts.List(t.Context())
-	require.NoError(t, err)
-	h.fake.set(scenario{})
-	again, err := h.signIn()
-	require.NoError(t, err)
-
-	signedIn.WelcomePending = false
-	require.Equal(t, []Account{signedIn}, afterAck)
-	require.Equal(t, signedIn, again)
-}
-
-func TestAccounts_AcknowledgeWelcome_ShouldRejectAnUnknownConnection(t *testing.T) {
-	h := newHarness(t, newRegistration())
-
-	err := h.accounts.AcknowledgeWelcome(t.Context(), "missing")
-
-	require.ErrorIs(t, err, ErrNotFound)
-}
-
 func TestAccounts_ShouldReportSecretsThatCannotBeRead(t *testing.T) {
 	h := newHarness(t, newRegistration())
 	_, err := h.signIn()
 	require.NoError(t, err)
 	h.secrets.fetchErr = errSecrets
 
-	_, listErr := h.accounts.List(t.Context())
-	_, signInErr := h.signIn()
+	_, err = h.signIn()
 
-	require.ErrorIs(t, listErr, errSecrets)
-	require.ErrorIs(t, signInErr, errSecrets)
+	require.ErrorIs(t, err, errSecrets)
 	require.Len(t, h.fake.requests(), 1)
 }
 
