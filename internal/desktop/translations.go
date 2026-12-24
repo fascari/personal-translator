@@ -22,6 +22,8 @@ type (
 		Text     string `json:"text"`
 		Provider string `json:"provider"`
 		Model    string `json:"model"`
+
+		Cancelled bool `json:"cancelled"`
 	}
 
 	TranslationDeltaDTO struct {
@@ -67,6 +69,9 @@ func (s *TranslationsService) Translate(ctx context.Context, req TranslationRequ
 			Text:      delta.Text,
 		})
 	})
+	if ctx.Err() != nil {
+		return TranslationDTO{Cancelled: true}, nil
+	}
 	if err != nil {
 		message := translationMessage(err)
 		s.logFailure(message, err)

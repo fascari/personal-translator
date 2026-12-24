@@ -11,6 +11,9 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -32,6 +35,8 @@ var (
 	credentialsFile []byte
 	//go:embed testdata/translation_stream.sse
 	translationStream []byte
+	//go:embed testdata/translation_request.json
+	translationBody string
 )
 
 type (
@@ -46,6 +51,24 @@ type (
 		body   []byte
 	}
 
+	chatGPTRequest struct {
+		path string
+		body string
+	}
+
+	recordingServer struct {
+		next http.Handler
+
+		mu       sync.Mutex
+		requests []chatGPTRequest
+	}
+
+	stallingServer struct {
+		stalledPath string
+		onStall     func()
+		dropped     chan struct{}
+	}
+
 	failingResponses struct {
 		err error
 	}
@@ -54,6 +77,7 @@ type (
 		service *TranslationsService
 		logs    *bytes.Buffer
 		emitted []TranslationDeltaDTO
+		onEmit  func()
 	}
 )
 
@@ -84,16 +108,50 @@ func (f fakeChatGPTServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	_, _ = w.Write(f.body)
 }
 
+func (s *recordingServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
+	s.mu.Lock()
+	s.requests = append(s.requests, chatGPTRequest{
+		path: r.URL.Path,
+		body: string(body),
+	})
+	s.mu.Unlock()
+	s.next.ServeHTTP(w, r)
+}
+
+func (s *recordingServer) received() []chatGPTRequest {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.requests)
+}
+
+func (s stallingServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != s.stalledPath {
+		fakeChatGPTServer{status: http.StatusOK}.ServeHTTP(w, r)
+		return
+	}
+	firstPiece, _, _ := bytes.Cut(translationStream, []byte("\n\n"))
+	_, _ = w.Write(append(bytes.Clone(firstPiece), "\n\n"...))
+	_ = http.NewResponseController(w).Flush()
+	s.onStall()
+	<-r.Context().Done()
+	close(s.dropped)
+}
+
 func (f failingResponses) Stream(context.Context, openai.ResponseRequest, func(openai.ResponseDelta)) (openai.Response, error) {
 	return openai.Response{}, f.err
 }
 
 func newTranslationHarness(generator translate.Generator, development bool) *translationHarness {
-	h := &translationHarness{logs: &bytes.Buffer{}}
+	h := &translationHarness{
+		logs:   &bytes.Buffer{},
+		onEmit: func() {},
+	}
 	h.service = NewTranslationsService(TranslationsOptions{
 		Translator: translate.New(generator),
 		Emit: func(delta TranslationDeltaDTO) {
 			h.emitted = append(h.emitted, delta)
+			h.onEmit()
 		},
 		Logger: slog.New(slog.NewTextHandler(h.logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 		IsDevelopment: func() bool {
@@ -103,7 +161,7 @@ func newTranslationHarness(generator translate.Generator, development bool) *tra
 	return h
 }
 
-func newChatGPTGenerator(t *testing.T, server fakeChatGPTServer) chatGPTGenerator {
+func newChatGPTGenerator(t *testing.T, server http.Handler) chatGPTGenerator {
 	t.Helper()
 
 	secrets := keychaintest.NewMemory()
@@ -324,6 +382,107 @@ func TestTranslationsService_Translate_ShouldExplainAFailure(t *testing.T) {
 			require.Contains(t, h.logs.String(), tt.err.Error())
 		})
 	}
+}
+
+func TestTranslationsService_Translate_ShouldStopQuietlyWhenCancelled(t *testing.T) {
+	modelList := chatGPTRequest{path: "/v1/models"}
+	generation := chatGPTRequest{
+		path: "/v1/responses",
+		body: strings.TrimSpace(translationBody),
+	}
+	firstPiece := TranslationDeltaDTO{
+		RequestID: requestID001,
+		Provider:  "ChatGPT",
+		Model:     "Model A",
+		Text:      "RESULT ",
+	}
+
+	tests := []struct {
+		name          string
+		stalledPath   string
+		cancelOnStall bool
+		wantRequests  []chatGPTRequest
+		wantEmitted   []TranslationDeltaDTO
+	}{
+		{
+			name:         "should discard the partial result when the stream is cancelled",
+			stalledPath:  "/v1/responses",
+			wantRequests: []chatGPTRequest{modelList, generation},
+			wantEmitted:  []TranslationDeltaDTO{firstPiece},
+		},
+		{
+			name:          "should not ask for a translation when the model list is cancelled",
+			stalledPath:   "/v1/models",
+			cancelOnStall: true,
+			wantRequests:  []chatGPTRequest{modelList},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			stalling := stallingServer{
+				stalledPath: tt.stalledPath,
+				onStall:     func() {},
+				dropped:     make(chan struct{}),
+			}
+			if tt.cancelOnStall {
+				stalling.onStall = cancel
+			}
+			server := &recordingServer{next: stalling}
+			h := newTranslationHarness(newChatGPTGenerator(t, server), true)
+			h.onEmit = cancel
+
+			got, err := h.service.Translate(ctx, translationRequest())
+
+			require.NoError(t, err)
+			require.Equal(t, TranslationDTO{Cancelled: true}, got)
+			require.Empty(t, h.logs.String())
+			require.Equal(t, tt.wantEmitted, h.emitted)
+			select {
+			case <-stalling.dropped:
+			case <-time.After(5 * time.Second):
+				require.Fail(t, "the request to the provider is still open")
+			}
+			require.Equal(t, tt.wantRequests, server.received())
+		})
+	}
+}
+
+func TestTranslationsService_Translate_ShouldDiscardAResultThatEndsAfterTheCancel(t *testing.T) {
+	h := newTranslationHarness(fakeGenerator{pieces: []string{resultText}}, true)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	h.onEmit = cancel
+
+	got, err := h.service.Translate(ctx, translationRequest())
+
+	require.NoError(t, err)
+	require.Equal(t, TranslationDTO{Cancelled: true}, got)
+	require.Empty(t, h.logs.String())
+}
+
+func TestTranslationsService_Translate_ShouldSendOneIdenticalRequestToRegenerate(t *testing.T) {
+	server := &recordingServer{next: fakeChatGPTServer{
+		status: http.StatusOK,
+		body:   translationStream,
+	}}
+	h := newTranslationHarness(newChatGPTGenerator(t, server), true)
+	again := translationRequest()
+	again.ID = "REQ002"
+
+	first, err := h.service.Translate(t.Context(), translationRequest())
+	require.NoError(t, err)
+	second, err := h.service.Translate(t.Context(), again)
+	require.NoError(t, err)
+
+	require.Equal(t, first, second)
+	modelList := chatGPTRequest{path: "/v1/models"}
+	generation := chatGPTRequest{
+		path: "/v1/responses",
+		body: strings.TrimSpace(translationBody),
+	}
+	require.Equal(t, []chatGPTRequest{modelList, generation, modelList, generation}, server.received())
 }
 
 func TestTranslationsService_Translate_ShouldExplainTextItCannotUse(t *testing.T) {
