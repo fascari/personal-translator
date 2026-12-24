@@ -1,11 +1,16 @@
 import { Clipboard, Events } from "@wailsio/runtime";
 import { TranslationsService } from "../../bindings/github.com/fascari/personal-translator/internal/desktop";
-import type { Translation, TranslationApi } from "./api";
+import { accountFailures, TranslationError } from "./api";
+import type { FailureKind, Translation, TranslationApi } from "./api";
 
 const deltaEvent = "translation:delta";
 
 interface DeltaDTO extends Translation {
   requestId: string;
+}
+
+function toFailureKind(kind: string): FailureKind {
+  return accountFailures.find((known) => known === kind) ?? "other";
 }
 
 let requests = 0;
@@ -39,9 +44,14 @@ export const wailsTranslationApi: TranslationApi = {
       }
     });
     try {
-      return toTranslation(
-        await TranslationsService.Translate({ id, text }).cancelOn(signal),
+      const result = await TranslationsService.Translate({ id, text }).cancelOn(
+        signal,
       );
+      if (result.failure) {
+        const { kind, message } = result.failure;
+        throw new TranslationError({ kind: toFailureKind(kind), message });
+      }
+      return toTranslation(result);
     } finally {
       stopListening();
     }

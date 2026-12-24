@@ -1,5 +1,6 @@
+import type { ReactNode } from "react";
 import { Button } from "react-aria-components";
-import type { Translation } from "./api";
+import type { Failure, Translation } from "./api";
 import { primaryButton, secondaryButton } from "./buttonStyles";
 import type { CopyState, TranslationState } from "./useTranslation";
 
@@ -8,6 +9,7 @@ interface ResultPaneProps {
   copyState: CopyState;
   onCopy: () => void;
   onRegenerate: () => void;
+  renderFailure: (failure: Failure) => ReactNode;
 }
 
 export function ResultPane({
@@ -15,6 +17,7 @@ export function ResultPane({
   copyState,
   onCopy,
   onRegenerate,
+  renderFailure,
 }: ResultPaneProps) {
   return (
     <section
@@ -23,7 +26,7 @@ export function ResultPane({
       aria-busy={state.kind === "streaming"}
       className="flex min-h-0 flex-1 flex-col gap-2 border-t border-border p-4"
     >
-      <Content state={state} />
+      <Content state={state} renderFailure={renderFailure} />
       {state.kind === "done" && (
         <div aria-live="off" className="flex flex-col gap-2">
           <div className="flex items-center gap-2">
@@ -52,7 +55,12 @@ export function ResultPane({
   );
 }
 
-function Content({ state }: { state: TranslationState }) {
+interface ContentProps {
+  state: TranslationState;
+  renderFailure: (failure: Failure) => ReactNode;
+}
+
+function Content({ state, renderFailure }: ContentProps) {
   switch (state.kind) {
     case "empty":
       return <p className="text-content-muted">The result appears here</p>;
@@ -69,12 +77,14 @@ function Content({ state }: { state: TranslationState }) {
       return <ResultText text={state.translation.text} />;
     case "failed":
       return (
-        <p
-          role="alert"
-          className="rounded-lg border border-border bg-surface-muted p-3 text-sm"
-        >
-          {state.message}
-        </p>
+        renderFailure(state.failure) ?? (
+          <p
+            role="alert"
+            className="rounded-lg border border-border bg-surface-muted p-3 text-sm"
+          >
+            {state.failure.message}
+          </p>
+        )
       );
   }
 }

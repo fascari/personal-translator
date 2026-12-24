@@ -90,6 +90,31 @@ describe("wailsTranslationApi", () => {
     expect(off).toHaveBeenCalledOnce();
   });
 
+  it.each([
+    { sent: "usage_limit", kind: "usage_limit" },
+    { sent: "sign_in_required", kind: "sign_in_required" },
+    { sent: "not_enabled", kind: "not_enabled" },
+    { sent: "not_allowed", kind: "not_allowed" },
+    { sent: "something_new", kind: "other" },
+  ])("should reject a $sent failure as $kind", async ({ sent, kind }) => {
+    service.Translate.mockReturnValue(
+      call(
+        Promise.resolve({
+          text: "",
+          provider: "",
+          model: "",
+          cancelled: false,
+          failure: { kind: sent, message: "It failed." },
+        }),
+      ),
+    );
+
+    await expect(
+      wailsTranslationApi.translate("Oi", vi.fn(), signal),
+    ).rejects.toMatchObject({ kind, message: "It failed." });
+    expect(off).toHaveBeenCalledOnce();
+  });
+
   it("should tie the call to the signal that cancels it", async () => {
     const running = call(Promise.resolve(result));
     service.Translate.mockReturnValue(running);

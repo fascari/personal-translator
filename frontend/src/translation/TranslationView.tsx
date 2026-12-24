@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import type { TranslationApi } from "./api";
+import type { ReactNode } from "react";
+import type { Failure, TranslationApi } from "./api";
 import { ResultPane } from "./ResultPane";
 import { SourcePane } from "./SourcePane";
 import { useTranslation } from "./useTranslation";
@@ -13,10 +14,24 @@ function isComposing(event: KeyboardEvent): boolean {
   return event.isComposing || event.keyCode === compositionKeyCode;
 }
 
-export function TranslationView({ api }: { api: TranslationApi }) {
+interface TranslationViewProps {
+  api: TranslationApi;
+  /** Completed sign-ins. A new one clears the last failure. */
+  signIns?: number;
+  onFailure?: () => void;
+  /** Returns null for a failure that only needs its message. */
+  renderFailure?: (failure: Failure) => ReactNode;
+}
+
+export function TranslationView({
+  api,
+  signIns = 0,
+  onFailure,
+  renderFailure = () => null,
+}: TranslationViewProps) {
   const [source, setSource] = useState("");
   const { state, copyState, translate, regenerate, cancel, copy } =
-    useTranslation(api);
+    useTranslation(api, { onFailure, signIns });
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -56,6 +71,7 @@ export function TranslationView({ api }: { api: TranslationApi }) {
       <ResultPane
         state={state}
         copyState={copyState}
+        renderFailure={renderFailure}
         onCopy={() => void copy()}
         onRegenerate={() => void regenerate()}
       />

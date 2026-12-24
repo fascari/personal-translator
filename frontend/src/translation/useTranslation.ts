@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage } from "../errorMessage";
-import type { Translation, TranslationApi } from "./api";
+import { TranslationError } from "./api";
+import type { Failure, Translation, TranslationApi } from "./api";
 
 const copiedForMs = 2000;
 
@@ -14,7 +15,7 @@ export type TranslationState =
   | { kind: "empty" }
   | { kind: "streaming"; partial?: Translation; previous?: Done }
   | Done
-  | { kind: "failed"; message: string };
+  | { kind: "failed"; failure: Failure; signIns: number };
 
 export type CopyState = "idle" | "copied" | "failed";
 
@@ -38,8 +39,39 @@ function discardPartial(state: TranslationState): TranslationState {
   return state.previous ?? { kind: "empty" };
 }
 
-export function useTranslation(api: TranslationApi) {
-  const [state, setState] = useState<TranslationState>({ kind: "empty" });
+function toFailure(error: unknown): Failure {
+  return {
+    kind: error instanceof TranslationError ? error.kind : "other",
+    message: errorMessage(
+      error,
+      "The translation could not be completed. Try again.",
+    ),
+  };
+}
+
+const empty: TranslationState = { kind: "empty" };
+
+// A sign-in can fix what the account failed at, even while the request that
+// failed was still running.
+function isOutdated(state: TranslationState, signIns: number): boolean {
+  return (
+    state.kind === "failed" &&
+    state.failure.kind !== "other" &&
+    state.signIns !== signIns
+  );
+}
+
+interface Options {
+  onFailure?: (() => void) | undefined;
+  signIns: number;
+}
+
+export function useTranslation(
+  api: TranslationApi,
+  { onFailure, signIns }: Options,
+) {
+  const [latest, setState] = useState<TranslationState>(empty);
+  const state = isOutdated(latest, signIns) ? empty : latest;
   const [copyOutcome, setCopyOutcome] = useState<CopyOutcome | null>(null);
   const running = useRef<AbortController | null>(null);
 
@@ -81,18 +113,17 @@ export function useTranslation(api: TranslationApi) {
         );
         outcome = { kind: "done", source, translation };
       } catch (error) {
-        const message = errorMessage(
-          error,
-          "The translation could not be completed. Try again.",
-        );
-        outcome = { kind: "failed", message };
+        outcome = { kind: "failed", failure: toFailure(error), signIns };
       }
       if (!request.signal.aborted) {
         running.current = null;
         setState(outcome);
+        if (outcome.kind === "failed") {
+          onFailure?.();
+        }
       }
     },
-    [api],
+    [api, onFailure, signIns],
   );
 
   const regenerate = useCallback(async () => {
