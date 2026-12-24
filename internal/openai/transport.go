@@ -11,13 +11,17 @@ import (
 	"github.com/go-jose/go-jose/v4"
 )
 
-const maxDocumentSize = 1 << 20
+const (
+	maxDocumentSize = 1 << 20
+)
 
-// documentTransport replaces the body of a discovery or key document that
-// go-oidc could not use, because go-oidc quotes the whole body in its errors.
-type documentTransport struct {
-	next http.RoundTripper
-}
+type (
+	// documentTransport replaces the body of a discovery or key document that
+	// go-oidc could not use, because go-oidc quotes the whole body in its errors.
+	documentTransport struct {
+		next http.RoundTripper
+	}
+)
 
 func (t documentTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	resp, err := t.next.RoundTrip(req)

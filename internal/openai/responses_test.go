@@ -14,30 +14,36 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const accessToken001 = "access_001"
+const (
+	accessToken001 = "access_001"
+)
 
-//go:embed testdata
-var responseFiles embed.FS
+var (
+	//go:embed testdata
+	responseFiles embed.FS
+)
 
-type recordedRequest struct {
-	method string
-	path   string
-	header http.Header
-	body   string
-}
+type (
+	recordedRequest struct {
+		method string
+		path   string
+		header http.Header
+		body   string
+	}
 
-type fakeResponses struct {
-	server       *httptest.Server
-	modelsStatus int
-	modelsBody   string
-	status       int
-	body         string
-	abort        bool
-	stall        bool
+	fakeResponses struct {
+		server       *httptest.Server
+		modelsStatus int
+		modelsBody   string
+		status       int
+		body         string
+		abort        bool
+		stall        bool
 
-	mu       sync.Mutex
-	received []recordedRequest
-}
+		mu       sync.Mutex
+		received []recordedRequest
+	}
+)
 
 func responseFile(t *testing.T, name string) string {
 	t.Helper()

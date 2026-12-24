@@ -11,18 +11,22 @@ import (
 	"strings"
 )
 
-const visibilityListed = "list"
+const (
+	visibilityListed = "list"
+)
 
-type listedModel struct {
-	Slug        string `json:"slug"`
-	DisplayName string `json:"display_name"`
-	Visibility  string `json:"visibility"`
-}
+type (
+	listedModel struct {
+		Slug        string `json:"slug"`
+		DisplayName string `json:"display_name"`
+		Visibility  string `json:"visibility"`
+	}
 
-type modelCatalog struct {
-	baseURL    string
-	httpClient *http.Client
-}
+	modelCatalog struct {
+		baseURL    string
+		httpClient *http.Client
+	}
+)
 
 func (c modelCatalog) defaultModel(ctx context.Context, token string) (listedModel, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/models", nil)

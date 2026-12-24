@@ -7,10 +7,12 @@ import (
 	"github.com/fascari/personal-translator/internal/keychain"
 )
 
-type Memory struct {
-	mu      sync.Mutex
-	secrets map[string][]byte
-}
+type (
+	Memory struct {
+		mu      sync.Mutex
+		secrets map[string][]byte
+	}
+)
 
 func NewMemory() *Memory {
 	return &Memory{secrets: make(map[string][]byte)}

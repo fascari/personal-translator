@@ -23,12 +23,14 @@ const (
 	databaseFile = "app.db"
 )
 
-type Options struct {
-	Assets  fs.FS
-	Logger  *slog.Logger
-	DataDir string
-	Secrets Secrets
-}
+type (
+	Options struct {
+		Assets  fs.FS
+		Logger  *slog.Logger
+		DataDir string
+		Secrets Secrets
+	}
+)
 
 func New(ctx context.Context, opts Options) (*application.App, error) {
 	appOptions, err := newAppOptions(ctx, opts)

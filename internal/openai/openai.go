@@ -19,37 +19,39 @@ const (
 	httpTimeout    = 15 * time.Second
 )
 
-type HostIDs interface {
-	EnsureHostID(ctx context.Context) (string, error)
-}
+type (
+	HostIDs interface {
+		EnsureHostID(ctx context.Context) (string, error)
+	}
 
-type Options struct {
-	Session     *Session
-	HostIDs     HostIDs
-	OpenBrowser func(url string) error
-	AgentName   string
+	Options struct {
+		Session     *Session
+		HostIDs     HostIDs
+		OpenBrowser func(url string) error
+		AgentName   string
 
-	SignInTimeout time.Duration
-}
+		SignInTimeout time.Duration
+	}
 
-type Auth struct {
-	session     *Session
-	accounts    *Accounts
-	hostIDs     HostIDs
-	openBrowser func(url string) error
-	agentName   string
-	server      tokenServer
-	timeout     time.Duration
+	Auth struct {
+		session     *Session
+		accounts    *Accounts
+		hostIDs     HostIDs
+		openBrowser func(url string) error
+		agentName   string
+		server      tokenServer
+		timeout     time.Duration
 
-	mu      sync.Mutex
-	closed  bool
-	running *attempt
-}
+		mu      sync.Mutex
+		closed  bool
+		running *attempt
+	}
 
-type attempt struct {
-	cancel context.CancelCauseFunc
-	done   chan struct{}
-}
+	attempt struct {
+		cancel context.CancelCauseFunc
+		done   chan struct{}
+	}
+)
 
 func New(opts Options) *Auth {
 	return &Auth{

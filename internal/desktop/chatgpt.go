@@ -11,7 +11,9 @@ import (
 	"github.com/fascari/personal-translator/internal/translate"
 )
 
-const chatGPTName = "ChatGPT"
+const (
+	chatGPTName = "ChatGPT"
+)
 
 var (
 	_ openai.Records = chatGPTRecords{}
@@ -20,27 +22,29 @@ var (
 	_ translate.Generator = chatGPTGenerator{}
 )
 
-type Secrets interface {
-	Save(id string, secret []byte) error
-	Fetch(id string) ([]byte, error)
-	Delete(id string) error
-}
+type (
+	Secrets interface {
+		Save(id string, secret []byte) error
+		Fetch(id string) ([]byte, error)
+		Delete(id string) error
+	}
 
-type chatGPTResponses interface {
-	Stream(ctx context.Context, req openai.ResponseRequest, onDelta func(openai.ResponseDelta)) (openai.Response, error)
-}
+	chatGPTResponses interface {
+		Stream(ctx context.Context, req openai.ResponseRequest, onDelta func(openai.ResponseDelta)) (openai.Response, error)
+	}
 
-type chatGPTGenerator struct {
-	responses chatGPTResponses
-}
+	chatGPTGenerator struct {
+		responses chatGPTResponses
+	}
 
-type chatGPTRecords struct {
-	store connection.Store
-}
+	chatGPTRecords struct {
+		store connection.Store
+	}
 
-type chatGPTSecrets struct {
-	Secrets
-}
+	chatGPTSecrets struct {
+		Secrets
+	}
+)
 
 func (r chatGPTRecords) Save(ctx context.Context, record openai.Record) error {
 	return r.store.Save(ctx, connection.Connection{

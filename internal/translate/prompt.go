@@ -8,15 +8,21 @@ import (
 	"text/template"
 )
 
-const inputTag = "text_to_transform"
+const (
+	inputTag = "text_to_transform"
+)
 
-//go:embed templates/v1.tmpl
-var instructionsV1 string
+var (
+	//go:embed templates/v1.tmpl
+	instructionsV1 string
+)
 
-type Prompt struct {
-	Instructions string
-	Input        string
-}
+type (
+	Prompt struct {
+		Instructions string
+		Input        string
+	}
+)
 
 func newPrompt(req Request) (Prompt, error) {
 	tmpl, err := template.New("v1").Parse(instructionsV1)

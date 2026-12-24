@@ -6,31 +6,33 @@ import (
 	"strings"
 )
 
-type Generator interface {
-	Generate(ctx context.Context, p Prompt, onDelta func(Delta)) (Result, error)
-}
+type (
+	Generator interface {
+		Generate(ctx context.Context, p Prompt, onDelta func(Delta)) (Result, error)
+	}
 
-type Request struct {
-	Text    string
-	Profile Profile
-}
+	Request struct {
+		Text    string
+		Profile Profile
+	}
 
-type Delta struct {
-	Provider string
-	Model    string
-	Text     string
-}
+	Delta struct {
+		Provider string
+		Model    string
+		Text     string
+	}
 
-type Result struct {
-	Text         string
-	Provider     string
-	Model        string
-	PromptTokens int64
-}
+	Result struct {
+		Text         string
+		Provider     string
+		Model        string
+		PromptTokens int64
+	}
 
-type Translator struct {
-	generator Generator
-}
+	Translator struct {
+		generator Generator
+	}
+)
 
 func New(generator Generator) Translator {
 	return Translator{generator: generator}

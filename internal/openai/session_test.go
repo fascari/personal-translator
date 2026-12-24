@@ -11,7 +11,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-const planOffScope = "openid profile email offline_access resource.invoke"
+const (
+	planOffScope = "openid profile email offline_access resource.invoke"
+)
 
 func newSignedIn(t *testing.T, sc scenario) (*harness, Account) {
 	t.Helper()

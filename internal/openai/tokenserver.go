@@ -25,17 +25,19 @@ const (
 	refreshTokenParam = "refresh_token"
 )
 
-type tokenServer struct {
-	issuer     string
-	httpClient *http.Client
-	now        func() time.Time
-	backoff    time.Duration
-}
+type (
+	tokenServer struct {
+		issuer     string
+		httpClient *http.Client
+		now        func() time.Time
+		backoff    time.Duration
+	}
 
-type tokenEndpoints struct {
-	Token      string `json:"token_endpoint"`
-	Revocation string `json:"revocation_endpoint"`
-}
+	tokenEndpoints struct {
+		Token      string `json:"token_endpoint"`
+		Revocation string `json:"revocation_endpoint"`
+	}
+)
 
 func newAuthClient(base *http.Client) *http.Client {
 	client := http.Client{Timeout: httpTimeout}

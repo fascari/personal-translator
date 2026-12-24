@@ -43,11 +43,13 @@ var (
 	errLoopbackStopped    = errors.New("the sign-in listener stopped")
 )
 
-type ResponseError struct {
-	Status    int
-	Code      string
-	RequestID string
-}
+type (
+	ResponseError struct {
+		Status    int
+		Code      string
+		RequestID string
+	}
+)
 
 func (e ResponseError) Error() string {
 	return fmt.Sprintf("the server answered %d, code %q, request id %q", e.Status, e.Code, e.RequestID)

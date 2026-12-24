@@ -8,39 +8,43 @@ import (
 	"github.com/fascari/personal-translator/internal/translate"
 )
 
-const translationDeltaEvent = "translation:delta"
+const (
+	translationDeltaEvent = "translation:delta"
+)
 
-type TranslationRequestDTO struct {
-	ID   string `json:"id"`
-	Text string `json:"text"`
-}
+type (
+	TranslationRequestDTO struct {
+		ID   string `json:"id"`
+		Text string `json:"text"`
+	}
 
-type TranslationDTO struct {
-	Text     string `json:"text"`
-	Provider string `json:"provider"`
-	Model    string `json:"model"`
-}
+	TranslationDTO struct {
+		Text     string `json:"text"`
+		Provider string `json:"provider"`
+		Model    string `json:"model"`
+	}
 
-type TranslationDeltaDTO struct {
-	RequestID string `json:"requestId"`
-	Provider  string `json:"provider"`
-	Model     string `json:"model"`
-	Text      string `json:"text"`
-}
+	TranslationDeltaDTO struct {
+		RequestID string `json:"requestId"`
+		Provider  string `json:"provider"`
+		Model     string `json:"model"`
+		Text      string `json:"text"`
+	}
 
-type TranslationsOptions struct {
-	Translator    translate.Translator
-	Emit          func(TranslationDeltaDTO)
-	Logger        *slog.Logger
-	IsDevelopment func() bool
-}
+	TranslationsOptions struct {
+		Translator    translate.Translator
+		Emit          func(TranslationDeltaDTO)
+		Logger        *slog.Logger
+		IsDevelopment func() bool
+	}
 
-type TranslationsService struct {
-	translator    translate.Translator
-	emit          func(TranslationDeltaDTO)
-	logger        *slog.Logger
-	isDevelopment func() bool
-}
+	TranslationsService struct {
+		translator    translate.Translator
+		emit          func(TranslationDeltaDTO)
+		logger        *slog.Logger
+		isDevelopment func() bool
+	}
+)
 
 func NewTranslationsService(opts TranslationsOptions) *TranslationsService {
 	return &TranslationsService{

@@ -2,4 +2,6 @@ package keychain
 
 import "errors"
 
-var ErrNotFound = errors.New("secret not found")
+var (
+	ErrNotFound = errors.New("secret not found")
+)

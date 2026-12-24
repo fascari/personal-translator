@@ -13,7 +13,9 @@ import (
 	"github.com/fascari/personal-translator/internal/openai"
 )
 
-var savedAt = time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+var (
+	savedAt = time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+)
 
 func openConnections(t *testing.T) connection.Store {
 	t.Helper()

@@ -8,12 +8,14 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-type fakeGenerator struct {
-	prompts []Prompt
-	deltas  []Delta
-	result  Result
-	err     error
-}
+type (
+	fakeGenerator struct {
+		prompts []Prompt
+		deltas  []Delta
+		result  Result
+		err     error
+	}
+)
 
 func (f *fakeGenerator) Generate(_ context.Context, p Prompt, onDelta func(Delta)) (Result, error) {
 	f.prompts = append(f.prompts, p)

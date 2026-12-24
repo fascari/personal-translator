@@ -5,13 +5,17 @@ import (
 	"log/slog"
 )
 
-var _ slog.Handler = wailsLogHandler{}
+var (
+	_ slog.Handler = wailsLogHandler{}
+)
 
-// wailsLogHandler drops Debug, because Wails logs the arguments and the result
-// of every bound call at that level, so the user's text would reach the log.
-type wailsLogHandler struct {
-	next slog.Handler
-}
+type (
+	// wailsLogHandler drops Debug, because Wails logs the arguments and the result
+	// of every bound call at that level, so the user's text would reach the log.
+	wailsLogHandler struct {
+		next slog.Handler
+	}
+)
 
 func newWailsLogger(logger *slog.Logger) *slog.Logger {
 	return slog.New(wailsLogHandler{next: logger.Handler()})

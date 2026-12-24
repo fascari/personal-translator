@@ -16,6 +16,7 @@ linters:
         - decorder
         - goconst
         - gocyclo
+        - grouper
         - misspell
         - nakedret
         - revive
@@ -38,6 +39,10 @@ linters:
         - noctx
         - usetesting
     settings:
+        grouper:
+            const-require-grouping: true
+            type-require-grouping: true
+            var-require-grouping: true
         forbidigo:
             forbid:
                 - pattern: ^time\.Sleep$
@@ -52,10 +57,10 @@ linters:
                 - type
                 - func
             ignore-underscore-vars: false
-            disable-dec-num-check: true
-            disable-type-dec-num-check: true
-            disable-const-dec-num-check: true
-            disable-var-dec-num-check: true
+            disable-dec-num-check: false
+            disable-type-dec-num-check: false
+            disable-const-dec-num-check: false
+            disable-var-dec-num-check: false
             disable-dec-order-check: false
             disable-init-func-first-check: false
         revive:

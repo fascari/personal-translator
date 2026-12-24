@@ -14,59 +14,61 @@ const (
 	planUsageDisabled = "disabled"
 )
 
-type userMessage string
+type (
+	userMessage string
 
-type chatGPTSignIn interface {
-	SignIn(ctx context.Context) (openai.Account, error)
-	CancelSignIn()
-}
+	chatGPTSignIn interface {
+		SignIn(ctx context.Context) (openai.Account, error)
+		CancelSignIn()
+	}
 
-type chatGPTSession interface {
-	SignOut(ctx context.Context, connectionID string) error
-	AcknowledgeWelcome(ctx context.Context, connectionID string) error
-}
+	chatGPTSession interface {
+		SignOut(ctx context.Context, connectionID string) error
+		AcknowledgeWelcome(ctx context.Context, connectionID string) error
+	}
 
-type chatGPTAccounts interface {
-	List(ctx context.Context) ([]openai.Account, error)
-}
+	chatGPTAccounts interface {
+		List(ctx context.Context) ([]openai.Account, error)
+	}
 
-type ConnectionDTO struct {
-	ID       string      `json:"id"`
-	Provider string      `json:"provider"`
-	Label    string      `json:"label"`
-	Status   string      `json:"status"`
-	ChatGPT  *ChatGPTDTO `json:"chatgpt,omitempty"`
-}
+	ConnectionDTO struct {
+		ID       string      `json:"id"`
+		Provider string      `json:"provider"`
+		Label    string      `json:"label"`
+		Status   string      `json:"status"`
+		ChatGPT  *ChatGPTDTO `json:"chatgpt,omitempty"`
+	}
 
-type ChatGPTDTO struct {
-	PlanUsage      string `json:"planUsage"`
-	WelcomePending bool   `json:"welcomePending"`
-}
+	ChatGPTDTO struct {
+		PlanUsage      string `json:"planUsage"`
+		WelcomePending bool   `json:"welcomePending"`
+	}
 
-type SignInResult struct {
-	Cancelled  bool           `json:"cancelled"`
-	Connection *ConnectionDTO `json:"connection,omitempty"`
-}
+	SignInResult struct {
+		Cancelled  bool           `json:"cancelled"`
+		Connection *ConnectionDTO `json:"connection,omitempty"`
+	}
 
-type SignOutResult struct {
-	Revoked bool `json:"revoked"`
-}
+	SignOutResult struct {
+		Revoked bool `json:"revoked"`
+	}
 
-type ConnectionsOptions struct {
-	SignIn        chatGPTSignIn
-	Session       chatGPTSession
-	Accounts      chatGPTAccounts
-	Logger        *slog.Logger
-	IsDevelopment func() bool
-}
+	ConnectionsOptions struct {
+		SignIn        chatGPTSignIn
+		Session       chatGPTSession
+		Accounts      chatGPTAccounts
+		Logger        *slog.Logger
+		IsDevelopment func() bool
+	}
 
-type ConnectionsService struct {
-	signIn        chatGPTSignIn
-	session       chatGPTSession
-	accounts      chatGPTAccounts
-	logger        *slog.Logger
-	isDevelopment func() bool
-}
+	ConnectionsService struct {
+		signIn        chatGPTSignIn
+		session       chatGPTSession
+		accounts      chatGPTAccounts
+		logger        *slog.Logger
+		isDevelopment func() bool
+	}
+)
 
 func (m userMessage) Error() string {
 	return string(m)

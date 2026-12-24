@@ -1,8 +1,10 @@
 package translate
 
-type Profile struct {
-	Instructions string
-}
+type (
+	Profile struct {
+		Instructions string
+	}
+)
 
 func Neutral() Profile {
 	return Profile{

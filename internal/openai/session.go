@@ -9,40 +9,44 @@ import (
 	"time"
 )
 
-const refreshMargin = 5 * time.Minute
+const (
+	refreshMargin = 5 * time.Minute
+)
 
-type SessionOptions struct {
-	Accounts *Accounts
+type (
+	SessionOptions struct {
+		Accounts *Accounts
 
-	Issuer     string
-	HTTPClient *http.Client
-	Now        func() time.Time
-}
+		Issuer     string
+		HTTPClient *http.Client
+		Now        func() time.Time
+	}
 
-type Session struct {
-	accounts *Accounts
-	server   tokenServer
-	now      func() time.Time
-	turn     chan struct{}
-	held     heldTokens
+	Session struct {
+		accounts *Accounts
+		server   tokenServer
+		now      func() time.Time
+		turn     chan struct{}
+		held     heldTokens
 
-	closing      context.Context
-	startClosing context.CancelFunc
+		closing      context.Context
+		startClosing context.CancelFunc
 
-	signedIn    context.Context
-	endSignedIn context.CancelCauseFunc
-}
+		signedIn    context.Context
+		endSignedIn context.CancelCauseFunc
+	}
 
-type heldTokens struct {
-	accountID   string
-	credentials credentials
-	unsaved     bool
-}
+	heldTokens struct {
+		accountID   string
+		credentials credentials
+		unsaved     bool
+	}
 
-type tokenAccess struct {
-	token    string
-	signedIn context.Context
-}
+	tokenAccess struct {
+		token    string
+		signedIn context.Context
+	}
+)
 
 func NewSession(opts SessionOptions) *Session {
 	now := opts.Now

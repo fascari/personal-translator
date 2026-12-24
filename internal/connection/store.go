@@ -8,18 +8,22 @@ import (
 	"time"
 )
 
-const selectColumns = `
+const (
+	selectColumns = `
 	SELECT id, provider, external_id, billing_class, label, status, metadata, created_at, updated_at
 	FROM connections`
+)
 
-type scanner interface {
-	Scan(dest ...any) error
-}
+type (
+	scanner interface {
+		Scan(dest ...any) error
+	}
 
-type Store struct {
-	db  *sql.DB
-	now func() time.Time
-}
+	Store struct {
+		db  *sql.DB
+		now func() time.Time
+	}
+)
 
 func NewStore(db *sql.DB, now func() time.Time) Store {
 	return Store{

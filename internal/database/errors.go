@@ -2,15 +2,17 @@ package database
 
 import "fmt"
 
-type ErrNewerSchema struct {
-	Found int
-	Known int
-}
+type (
+	ErrNewerSchema struct {
+		Found int
+		Known int
+	}
 
-type ErrMigration struct {
-	Version int
-	Err     error
-}
+	ErrMigration struct {
+		Version int
+		Err     error
+	}
+)
 
 func (e ErrNewerSchema) Error() string {
 	return fmt.Sprintf("database schema version %d is newer than the %d this app knows", e.Found, e.Known)

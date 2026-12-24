@@ -34,26 +34,28 @@ var (
 	translationStream []byte
 )
 
-type fakeGenerator struct {
-	provider string
-	pieces   []string
-	err      error
-}
+type (
+	fakeGenerator struct {
+		provider string
+		pieces   []string
+		err      error
+	}
 
-type fakeChatGPTServer struct {
-	status int
-	body   []byte
-}
+	fakeChatGPTServer struct {
+		status int
+		body   []byte
+	}
 
-type failingResponses struct {
-	err error
-}
+	failingResponses struct {
+		err error
+	}
 
-type translationHarness struct {
-	service *TranslationsService
-	logs    *bytes.Buffer
-	emitted []TranslationDeltaDTO
-}
+	translationHarness struct {
+		service *TranslationsService
+		logs    *bytes.Buffer
+		emitted []TranslationDeltaDTO
+	}
+)
 
 func (f fakeGenerator) Generate(_ context.Context, _ translate.Prompt, onDelta func(translate.Delta)) (translate.Result, error) {
 	var text string

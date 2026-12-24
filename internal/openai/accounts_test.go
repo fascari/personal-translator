@@ -15,19 +15,21 @@ var (
 	errSecrets = errors.New("the keychain is locked")
 )
 
-type memoryRecords struct {
-	records []Record
-	saveErr error
-}
+type (
+	memoryRecords struct {
+		records []Record
+		saveErr error
+	}
 
-type memorySecrets struct {
-	secrets    map[string][]byte
-	fetchErr   error
-	saveErr    error
-	deleteErr  error
-	fetches    int
-	beforeSave func()
-}
+	memorySecrets struct {
+		secrets    map[string][]byte
+		fetchErr   error
+		saveErr    error
+		deleteErr  error
+		fetches    int
+		beforeSave func()
+	}
+)
 
 func (m *memoryRecords) Save(ctx context.Context, r Record) error {
 	if err := errors.Join(ctx.Err(), m.saveErr); err != nil {

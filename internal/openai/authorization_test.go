@@ -42,50 +42,52 @@ var (
 	fixedNow     = time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
 )
 
-type scenario struct {
-	callbackError    string
-	callbackClientID string
-	tokenError       string
-	tokenBody        string
-	scope            string
-	subject          string
-	nonce            string
-	audience         string
-	issuer           string
-	expiresIn        int64
-	expired          bool
-	foreignKey       bool
-	noRefreshToken   bool
-	noSubject        bool
-	tokenRedirect    string
-	discoveryStatus  int
-	keysStatus       int
-	keysBody         string
-	extraAudience    string
-	authorizedParty  string
-	earliestRefresh  any
-	refreshStatus    int
-	refreshError     string
-	refreshBody      string
-	refreshScope     string
-	refreshGate      chan struct{}
-	refreshReached   chan struct{}
-	revokeStatuses   []int
-	noRevocation     bool
-}
+type (
+	scenario struct {
+		callbackError    string
+		callbackClientID string
+		tokenError       string
+		tokenBody        string
+		scope            string
+		subject          string
+		nonce            string
+		audience         string
+		issuer           string
+		expiresIn        int64
+		expired          bool
+		foreignKey       bool
+		noRefreshToken   bool
+		noSubject        bool
+		tokenRedirect    string
+		discoveryStatus  int
+		keysStatus       int
+		keysBody         string
+		extraAudience    string
+		authorizedParty  string
+		earliestRefresh  any
+		refreshStatus    int
+		refreshError     string
+		refreshBody      string
+		refreshScope     string
+		refreshGate      chan struct{}
+		refreshReached   chan struct{}
+		revokeStatuses   []int
+		noRevocation     bool
+	}
 
-type fakeAuth struct {
-	server *httptest.Server
+	fakeAuth struct {
+		server *httptest.Server
 
-	mu          sync.Mutex
-	scenario    scenario
-	nonce       string
-	challenge   string
-	issued      int
-	idToken     string
-	tokenForms  []url.Values
-	revokeForms []url.Values
-}
+		mu          sync.Mutex
+		scenario    scenario
+		nonce       string
+		challenge   string
+		issued      int
+		idToken     string
+		tokenForms  []url.Values
+		revokeForms []url.Values
+	}
+)
 
 func newTestKey() *rsa.PrivateKey {
 	key, err := rsa.GenerateKey(rand.Reader, 2048)

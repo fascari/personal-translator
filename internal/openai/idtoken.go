@@ -9,19 +9,21 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 )
 
-type identity struct {
-	subject string
-	email   string
-	name    string
-}
+type (
+	identity struct {
+		subject string
+		email   string
+		name    string
+	}
 
-type idTokenVerifier struct {
-	provider *oidc.Provider
-	clientID string
-	nonce    string
-	subject  string
-	now      func() time.Time
-}
+	idTokenVerifier struct {
+		provider *oidc.Provider
+		clientID string
+		nonce    string
+		subject  string
+		now      func() time.Time
+	}
+)
 
 func (v idTokenVerifier) verify(ctx context.Context, raw string) (identity, error) {
 	if raw == "" {

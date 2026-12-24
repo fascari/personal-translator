@@ -16,8 +16,10 @@ const (
 	keychainService = "com.fascari.personaltranslator"
 )
 
-//go:embed all:frontend/dist
-var assets embed.FS
+var (
+	//go:embed all:frontend/dist
+	assets embed.FS
+)
 
 func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, nil))

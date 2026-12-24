@@ -14,44 +14,48 @@ import (
 	"github.com/openai/openai-go/v4/responses"
 )
 
-const responseTimeout = 2 * time.Minute
+const (
+	responseTimeout = 2 * time.Minute
+)
 
-type ResponsesOptions struct {
-	Session *Session
+type (
+	ResponsesOptions struct {
+		Session *Session
 
-	BaseURL    string
-	HTTPClient *http.Client
-}
+		BaseURL    string
+		HTTPClient *http.Client
+	}
 
-type Responses struct {
-	session    *Session
-	models     modelCatalog
-	baseURL    string
-	httpClient *http.Client
-	timeout    time.Duration
-}
+	Responses struct {
+		session    *Session
+		models     modelCatalog
+		baseURL    string
+		httpClient *http.Client
+		timeout    time.Duration
+	}
 
-type ResponseRequest struct {
-	Instructions string
-	Input        string
-}
+	ResponseRequest struct {
+		Instructions string
+		Input        string
+	}
 
-type ResponseDelta struct {
-	Model string
-	Text  string
-}
+	ResponseDelta struct {
+		Model string
+		Text  string
+	}
 
-type Response struct {
-	Text        string
-	Model       string
-	InputTokens int64
-}
+	Response struct {
+		Text        string
+		Model       string
+		InputTokens int64
+	}
 
-type responseReader struct {
-	model   listedModel
-	onDelta func(ResponseDelta)
-	text    strings.Builder
-}
+	responseReader struct {
+		model   listedModel
+		onDelta func(ResponseDelta)
+		text    strings.Builder
+	}
+)
 
 func NewResponses(opts ResponsesOptions) *Responses {
 	var client http.Client

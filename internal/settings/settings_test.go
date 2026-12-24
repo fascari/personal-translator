@@ -10,7 +10,9 @@ import (
 	"github.com/fascari/personal-translator/internal/database"
 )
 
-var uuidV4URN = regexp.MustCompile(`^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+var (
+	uuidV4URN = regexp.MustCompile(`^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+)
 
 func TestStore_EnsureHostID_ShouldGenerateOnceAndKeepItAcrossRestarts(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "app.db")

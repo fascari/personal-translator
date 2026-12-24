@@ -16,19 +16,23 @@ import (
 	"github.com/fascari/personal-translator/internal/openai"
 )
 
-//go:embed testdata/connections.json
-var connectionsGolden []byte
+var (
+	//go:embed testdata/connections.json
+	connectionsGolden []byte
+)
 
-type fakeChatGPT struct {
-	accounts     []openai.Account
-	signedIn     openai.Account
-	signInErr    error
-	storageErr   error
-	signOutErr   error
-	signedOut    []string
-	acknowledged []string
-	cancelled    int
-}
+type (
+	fakeChatGPT struct {
+		accounts     []openai.Account
+		signedIn     openai.Account
+		signInErr    error
+		storageErr   error
+		signOutErr   error
+		signedOut    []string
+		acknowledged []string
+		cancelled    int
+	}
+)
 
 func (f *fakeChatGPT) SignIn(context.Context) (openai.Account, error) {
 	return f.signedIn, f.signInErr

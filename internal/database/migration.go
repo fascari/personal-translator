@@ -12,13 +12,17 @@ import (
 	"strings"
 )
 
-//go:embed migrations/*.sql
-var migrationFiles embed.FS
+var (
+	//go:embed migrations/*.sql
+	migrationFiles embed.FS
+)
 
-type migration struct {
-	version int
-	sql     string
-}
+type (
+	migration struct {
+		version int
+		sql     string
+	}
+)
 
 func loadMigrations() ([]migration, error) {
 	entries, err := fs.ReadDir(migrationFiles, "migrations")

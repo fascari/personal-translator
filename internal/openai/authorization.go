@@ -18,21 +18,23 @@ const (
 	requestedScopes = "openid profile email offline_access resource.invoke " + planUsageScope
 )
 
-type authorization struct {
-	provider    *oidc.Provider
-	server      tokenServer
-	saved       savedAccount
-	redirectURI string
-	state       string
-	nonce       string
-	verifier    string
-}
+type (
+	authorization struct {
+		provider    *oidc.Provider
+		server      tokenServer
+		saved       savedAccount
+		redirectURI string
+		state       string
+		nonce       string
+		verifier    string
+	}
 
-type authorizeHints struct {
-	hostID    string
-	agentName string
-	idToken   string
-}
+	authorizeHints struct {
+		hostID    string
+		agentName string
+		idToken   string
+	}
+)
 
 func (z authorization) url(hints authorizeHints) string {
 	opts := []oauth2.AuthCodeOption{

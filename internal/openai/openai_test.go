@@ -20,25 +20,29 @@ const (
 	hostID001 = "urn:uuid:00000000-0000-4000-8000-000000000001"
 )
 
-//go:embed testdata/account_metadata.json
-var accountMetadataGolden []byte
+var (
+	//go:embed testdata/account_metadata.json
+	accountMetadataGolden []byte
+)
 
-type fixedHostID struct{}
+type (
+	fixedHostID struct{}
 
-type harness struct {
-	t          *testing.T
-	auth       *Auth
-	accounts   *Accounts
-	session    *Session
-	fake       *fakeAuth
-	records    *memoryRecords
-	secrets    *memorySecrets
-	httpClient *http.Client
-	timeout    time.Duration
-	now        time.Time
-	open       func(entrance string) error
-	authorize  url.Values
-}
+	harness struct {
+		t          *testing.T
+		auth       *Auth
+		accounts   *Accounts
+		session    *Session
+		fake       *fakeAuth
+		records    *memoryRecords
+		secrets    *memorySecrets
+		httpClient *http.Client
+		timeout    time.Duration
+		now        time.Time
+		open       func(entrance string) error
+		authorize  url.Values
+	}
+)
 
 func (fixedHostID) EnsureHostID(context.Context) (string, error) {
 	return hostID001, nil

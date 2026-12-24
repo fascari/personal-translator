@@ -11,73 +11,75 @@ import (
 	"time"
 )
 
-type Record struct {
-	ID          string
-	ExternalID  string
-	Label       string
-	NeedsSignIn bool
-	Metadata    json.RawMessage
-}
+type (
+	Record struct {
+		ID          string
+		ExternalID  string
+		Label       string
+		NeedsSignIn bool
+		Metadata    json.RawMessage
+	}
 
-type Records interface {
-	Save(ctx context.Context, r Record) error
-	Fetch(ctx context.Context, id string) (Record, error)
-	List(ctx context.Context) ([]Record, error)
-}
+	Records interface {
+		Save(ctx context.Context, r Record) error
+		Fetch(ctx context.Context, id string) (Record, error)
+		List(ctx context.Context) ([]Record, error)
+	}
 
-type Secrets interface {
-	Save(id string, secret []byte) error
-	Fetch(id string) ([]byte, error)
-	Delete(id string) error
-}
+	Secrets interface {
+		Save(id string, secret []byte) error
+		Fetch(id string) ([]byte, error)
+		Delete(id string) error
+	}
 
-type Account struct {
-	ConnectionID     string
-	Label            string
-	Email            string
-	PlanUsageEnabled bool
-	NeedsSignIn      bool
-	WelcomePending   bool
-}
+	Account struct {
+		ConnectionID     string
+		Label            string
+		Email            string
+		PlanUsageEnabled bool
+		NeedsSignIn      bool
+		WelcomePending   bool
+	}
 
-type Accounts struct {
-	records Records
-	secrets Secrets
-}
+	Accounts struct {
+		records Records
+		secrets Secrets
+	}
 
-type accountMetadata struct {
-	ClientID            string `json:"client_id"`
-	Subject             string `json:"sub"`
-	Email               string `json:"email,omitempty"`
-	Name                string `json:"name,omitempty"`
-	PlanUsageEnabled    bool   `json:"plan_usage_enabled"`
-	WelcomeAcknowledged bool   `json:"welcome_acknowledged"`
-	SignedOut           bool   `json:"signed_out,omitempty"`
-}
+	accountMetadata struct {
+		ClientID            string `json:"client_id"`
+		Subject             string `json:"sub"`
+		Email               string `json:"email,omitempty"`
+		Name                string `json:"name,omitempty"`
+		PlanUsageEnabled    bool   `json:"plan_usage_enabled"`
+		WelcomeAcknowledged bool   `json:"welcome_acknowledged"`
+		SignedOut           bool   `json:"signed_out,omitempty"`
+	}
 
-type credentials struct {
-	ClientID          string    `json:"client_id"`
-	Subject           string    `json:"sub"`
-	Identity          string    `json:"identity"`
-	Access            string    `json:"access"`
-	Refresh           string    `json:"refresh"`
-	Type              string    `json:"type"`
-	Scopes            []string  `json:"scopes"`
-	ExpiresAt         time.Time `json:"expires_at"`
-	EarliestRefreshAt time.Time `json:"earliest_refresh_at,omitzero"`
-	SavedAt           time.Time `json:"saved_at"`
-}
+	credentials struct {
+		ClientID          string    `json:"client_id"`
+		Subject           string    `json:"sub"`
+		Identity          string    `json:"identity"`
+		Access            string    `json:"access"`
+		Refresh           string    `json:"refresh"`
+		Type              string    `json:"type"`
+		Scopes            []string  `json:"scopes"`
+		ExpiresAt         time.Time `json:"expires_at"`
+		EarliestRefreshAt time.Time `json:"earliest_refresh_at,omitzero"`
+		SavedAt           time.Time `json:"saved_at"`
+	}
 
-type grant struct {
-	email       string
-	name        string
-	credentials credentials
-}
+	grant struct {
+		email       string
+		name        string
+		credentials credentials
+	}
 
-type savedAccount struct {
-	record   Record
-	metadata accountMetadata
-}
+	savedAccount struct {
+		record   Record
+		metadata accountMetadata
+	}
+)
 
 func NewAccounts(records Records, secrets Secrets) *Accounts {
 	return &Accounts{

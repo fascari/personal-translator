@@ -13,9 +13,11 @@ const (
 	anyAccessGroup = ""
 )
 
-type Store struct {
-	service string
-}
+type (
+	Store struct {
+		service string
+	}
+)
 
 func New(service string) Store {
 	return Store{service: service}

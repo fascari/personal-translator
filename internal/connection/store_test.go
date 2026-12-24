@@ -17,7 +17,9 @@ const (
 	externalID002   = "oaiapp_002|sub_002"
 )
 
-var createdAt = time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+var (
+	createdAt = time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+)
 
 func openStore(t *testing.T, clock *time.Time) Store {
 	t.Helper()

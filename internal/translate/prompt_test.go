@@ -8,8 +8,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-//go:embed testdata
-var goldens embed.FS
+var (
+	//go:embed testdata
+	goldens embed.FS
+)
 
 func golden(t *testing.T, name string) string {
 	t.Helper()

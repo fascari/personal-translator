@@ -23,17 +23,19 @@ const (
 	headerTimeout   = 5 * time.Second
 )
 
-type loopback struct {
-	redirectURI string
-	addr        *net.TCPAddr
-	state       string
-	server      *http.Server
-	mux         *http.ServeMux
-	received    atomic.Bool
-	results     chan url.Values
-	served      chan struct{}
-	err         error
-}
+type (
+	loopback struct {
+		redirectURI string
+		addr        *net.TCPAddr
+		state       string
+		server      *http.Server
+		mux         *http.ServeMux
+		received    atomic.Bool
+		results     chan url.Values
+		served      chan struct{}
+		err         error
+	}
+)
 
 func listen(ctx context.Context, state string) (*loopback, error) {
 	var config net.ListenConfig
