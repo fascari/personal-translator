@@ -1,4 +1,6 @@
-CREATE TABLE connections (
+-- +goose Up
+-- IF NOT EXISTS, because databases from before goose already have these tables.
+CREATE TABLE IF NOT EXISTS connections (
     id            TEXT PRIMARY KEY,
     provider      TEXT NOT NULL,
     external_id   TEXT NOT NULL,
@@ -11,7 +13,7 @@ CREATE TABLE connections (
     UNIQUE (provider, external_id)
 ) STRICT;
 
-CREATE TABLE settings (
+CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 ) STRICT;

@@ -32,6 +32,15 @@ func tableNames(t *testing.T, db *sql.DB) []string {
 	return names
 }
 
+func schemaVersion(t *testing.T, db *sql.DB) int {
+	t.Helper()
+
+	var version int
+	err := db.QueryRowContext(t.Context(), `SELECT max(version_id) FROM goose_db_version`).Scan(&version)
+	require.NoError(t, err)
+	return version
+}
+
 func pragma(t *testing.T, db *sql.DB, name string) string {
 	t.Helper()
 
@@ -50,8 +59,8 @@ func TestOpen_ShouldMigrateEmptyDatabase(t *testing.T) {
 		require.NoError(t, db.Close())
 	})
 
-	require.Equal(t, []string{"connections", "settings"}, tableNames(t, db))
-	require.Equal(t, "1", pragma(t, db, "user_version"))
+	require.Equal(t, []string{"connections", "goose_db_version", "settings"}, tableNames(t, db))
+	require.Equal(t, 1, schemaVersion(t, db))
 	require.Equal(t, "wal", pragma(t, db, "journal_mode"))
 }
 
@@ -98,25 +107,45 @@ func TestOpen_ShouldRestrictFileToItsOwner(t *testing.T) {
 }
 
 func TestOpen_ShouldKeepDataWhenReopened(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "app.db")
+	tests := []struct {
+		name    string
+		prepare string
+	}{
+		{
+			name:    "should keep it when goose already ran",
+			prepare: `INSERT INTO settings (key, value) VALUES ('host_id', 'urn:uuid:keep')`,
+		},
+		{
+			name: "should keep it when the database is from before goose",
+			prepare: `
+				INSERT INTO settings (key, value) VALUES ('host_id', 'urn:uuid:keep');
+				DROP TABLE goose_db_version;
+				PRAGMA user_version = 1;
+			`,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "app.db")
+			first, err := Open(t.Context(), path)
+			require.NoError(t, err)
+			_, err = first.ExecContext(t.Context(), tt.prepare)
+			require.NoError(t, err)
+			require.NoError(t, first.Close())
 
-	first, err := Open(t.Context(), path)
-	require.NoError(t, err)
-	_, err = first.ExecContext(t.Context(), `INSERT INTO settings (key, value) VALUES ('host_id', 'urn:uuid:keep')`)
-	require.NoError(t, err)
-	require.NoError(t, first.Close())
+			second, err := Open(t.Context(), path)
+			require.NoError(t, err)
+			t.Cleanup(func() {
+				require.NoError(t, second.Close())
+			})
 
-	second, err := Open(t.Context(), path)
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		require.NoError(t, second.Close())
-	})
-
-	var value string
-	err = second.QueryRowContext(t.Context(), `SELECT value FROM settings WHERE key = 'host_id'`).Scan(&value)
-	require.NoError(t, err)
-	require.Equal(t, "urn:uuid:keep", value)
-	require.Equal(t, "1", pragma(t, second, "user_version"))
+			var value string
+			err = second.QueryRowContext(t.Context(), `SELECT value FROM settings WHERE key = 'host_id'`).Scan(&value)
+			require.NoError(t, err)
+			require.Equal(t, "urn:uuid:keep", value)
+			require.Equal(t, 1, schemaVersion(t, second))
+		})
+	}
 }
 
 func TestOpen_ShouldRefuseDatabaseFromNewerVersion(t *testing.T) {
@@ -124,7 +153,7 @@ func TestOpen_ShouldRefuseDatabaseFromNewerVersion(t *testing.T) {
 
 	first, err := Open(t.Context(), path)
 	require.NoError(t, err)
-	_, err = first.ExecContext(t.Context(), "PRAGMA user_version = 99")
+	_, err = first.ExecContext(t.Context(), `INSERT INTO goose_db_version (version_id, is_applied) VALUES (99, 1)`)
 	require.NoError(t, err)
 	require.NoError(t, first.Close())
 

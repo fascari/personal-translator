@@ -34,7 +34,7 @@ internal/desktop/   the composition and the services bound to the frontend
 internal/translate/ provider-agnostic translation: the versioned prompt, the built-in profile, failure classes
 internal/openai/    Sign in with ChatGPT: the flow, loopback callback, ID token checks, accounts, token refresh, sign-out. Responses streaming
 internal/connection/ provider-agnostic connections table
-internal/database/  app.db: WAL, 0600, embedded migrations tracked by PRAGMA user_version
+internal/database/  app.db: WAL, 0600, embedded SQL migrations run by goose
 internal/settings/  key-value settings, the host ID
 internal/keychain/  macOS Keychain store, and keychaintest for an in-memory one
 frontend/           React, TypeScript and Tailwind

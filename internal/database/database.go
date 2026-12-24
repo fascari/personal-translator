@@ -22,11 +22,6 @@ const (
 )
 
 func Open(ctx context.Context, dbPath string) (*sql.DB, error) {
-	migrations, err := loadMigrations()
-	if err != nil {
-		return nil, err
-	}
-
 	dir := filepath.Dir(dbPath)
 	if err := os.MkdirAll(dir, dirMode); err != nil {
 		return nil, err
@@ -38,12 +33,14 @@ func Open(ctx context.Context, dbPath string) (*sql.DB, error) {
 	defer func() {
 		_ = unlock()
 	}()
-	return openLocked(ctx, dbPath, migrations)
+	return openLocked(ctx, dbPath)
 }
 
 // lockDir keeps other processes out until unlock is called. SQLite's own locks
 // do not cover the creation of the file or the switch to WAL.
 func lockDir(ctx context.Context, dir string) (unlock func() error, err error) {
+	// Left open on success, because closing it releases the lock.
+	//noinspection GoResourceLeak
 	folder, err := os.Open(filepath.Clean(dir))
 	if err != nil {
 		return nil, err
@@ -71,7 +68,7 @@ func waitForLock(ctx context.Context, fd int) error {
 	}
 }
 
-func openLocked(ctx context.Context, dbPath string, migrations []migration) (*sql.DB, error) {
+func openLocked(ctx context.Context, dbPath string) (*sql.DB, error) {
 	if err := createFile(dbPath); err != nil {
 		return nil, err
 	}
@@ -80,7 +77,7 @@ func openLocked(ctx context.Context, dbPath string, migrations []migration) (*sq
 	if err != nil {
 		return nil, err
 	}
-	if err := migrate(ctx, db, migrations); err != nil {
+	if err := migrate(ctx, db); err != nil {
 		return nil, errors.Join(err, db.Close())
 	}
 	return db, nil
