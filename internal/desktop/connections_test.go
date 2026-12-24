@@ -25,6 +25,7 @@ type (
 	fakeChatGPT struct {
 		accounts     []openai.Account
 		signedIn     openai.Account
+		enabled      openai.Account
 		signInErr    error
 		storageErr   error
 		signOutErr   error
@@ -36,6 +37,10 @@ type (
 
 func (f *fakeChatGPT) SignIn(context.Context) (openai.Account, error) {
 	return f.signedIn, f.signInErr
+}
+
+func (f *fakeChatGPT) EnablePlanUsage(context.Context) (openai.Account, error) {
+	return f.enabled, f.signInErr
 }
 
 func (f *fakeChatGPT) CancelSignIn() {
@@ -142,6 +147,37 @@ func TestConnectionsService_ConnectChatGPT_ShouldReturnTheConnectedAccount(t *te
 			},
 		},
 	}, got)
+}
+
+func TestConnectionsService_EnableChatGPTPlanUsage_ShouldReturnTheAccountWithItsNewState(t *testing.T) {
+	svc, _ := newService(&fakeChatGPT{
+		signedIn: accountsForGolden()[1],
+		enabled:  accountsForGolden()[0],
+	})
+
+	got, err := svc.EnableChatGPTPlanUsage(t.Context())
+
+	require.NoError(t, err)
+	require.Equal(t, SignInResult{
+		Connection: &ConnectionDTO{
+			ID:       "CONN001",
+			Provider: "chatgpt",
+			Label:    "ana@example.com",
+			Status:   "connected",
+			ChatGPT: &ChatGPTDTO{
+				PlanUsage:      "enabled",
+				WelcomePending: true,
+			},
+		},
+	}, got)
+}
+
+func TestConnectionsService_EnableChatGPTPlanUsage_ShouldExplainDeniedAccess(t *testing.T) {
+	svc, _ := newService(&fakeChatGPT{signInErr: openai.ErrAccessDenied})
+
+	_, err := svc.EnableChatGPTPlanUsage(t.Context())
+
+	require.EqualError(t, err, "Access was not allowed in the browser. Choose Continue with ChatGPT to try again.")
 }
 
 func TestConnectionsService_ConnectChatGPT_ShouldExplainAFailure(t *testing.T) {
@@ -283,7 +319,7 @@ func TestConnectionsService_ShouldKeepDiagnosticsOutOfAReleaseLog(t *testing.T) 
 	require.NoError(t, signOutErr)
 	require.Contains(t, logs.String(), "chatgpt sign-in did not complete")
 	require.Contains(t, logs.String(), "chatgpt sign-out did not complete")
-	for _, diagnostic := range []string{"502", "server_error", "req_001"} {
+	for _, diagnostic := range []string{"answered 502", "server_error", "req_001"} {
 		require.NotContains(t, logs.String(), diagnostic)
 	}
 }

@@ -19,6 +19,7 @@ type (
 
 	chatGPTSignIn interface {
 		SignIn(ctx context.Context) (openai.Account, error)
+		EnablePlanUsage(ctx context.Context) (openai.Account, error)
 		CancelSignIn()
 	}
 
@@ -100,6 +101,15 @@ func (s *ConnectionsService) List(ctx context.Context) ([]ConnectionDTO, error) 
 
 func (s *ConnectionsService) ConnectChatGPT(ctx context.Context) (SignInResult, error) {
 	account, err := s.signIn.SignIn(ctx)
+	return s.signInResult(account, err)
+}
+
+func (s *ConnectionsService) EnableChatGPTPlanUsage(ctx context.Context) (SignInResult, error) {
+	account, err := s.signIn.EnablePlanUsage(ctx)
+	return s.signInResult(account, err)
+}
+
+func (s *ConnectionsService) signInResult(account openai.Account, err error) (SignInResult, error) {
 	if errors.Is(err, openai.ErrSignInCancelled) {
 		return SignInResult{Cancelled: true}, nil
 	}

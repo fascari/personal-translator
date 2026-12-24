@@ -66,6 +66,16 @@ func New(opts Options) *Auth {
 }
 
 func (a *Auth) SignIn(ctx context.Context) (Account, error) {
+	return a.connect(ctx, false)
+}
+
+// EnablePlanUsage signs in again with the consent screen, because a returning
+// sign-in skips it and keeps the answer the user gave before.
+func (a *Auth) EnablePlanUsage(ctx context.Context) (Account, error) {
+	return a.connect(ctx, true)
+}
+
+func (a *Auth) connect(ctx context.Context, askConsent bool) (Account, error) {
 	ctx, end, err := a.begin(ctx)
 	if err != nil {
 		return Account{}, fmt.Errorf("signing in to ChatGPT: %w", err)
@@ -77,7 +87,7 @@ func (a *Auth) SignIn(ctx context.Context) (Account, error) {
 		return Account{}, fmt.Errorf("signing in to ChatGPT: %w", err)
 	}
 
-	granted, err := a.authorize(ctx, saved)
+	granted, err := a.authorize(ctx, saved, askConsent)
 	if cause := context.Cause(ctx); cause != nil {
 		return Account{}, fmt.Errorf("signing in to ChatGPT: %w", cause)
 	}
@@ -143,8 +153,8 @@ func (a *Auth) begin(ctx context.Context) (signInCtx context.Context, end func()
 	}, nil
 }
 
-func (a *Auth) authorize(ctx context.Context, saved savedAccount) (grant, error) {
-	hint, err := a.accounts.idTokenHint(saved)
+func (a *Auth) authorize(ctx context.Context, saved savedAccount, askConsent bool) (grant, error) {
+	idToken, err := a.accounts.idTokenHint(saved)
 	if err != nil {
 		return grant{}, err
 	}
@@ -173,9 +183,10 @@ func (a *Auth) authorize(ctx context.Context, saved savedAccount) (grant, error)
 		verifier:    oauth2.GenerateVerifier(),
 	}
 	entrance := lb.serveEntrance(auth.url(authorizeHints{
-		hostID:    hostID,
-		agentName: a.agentName,
-		idToken:   hint,
+		hostID:     hostID,
+		agentName:  a.agentName,
+		idToken:    idToken,
+		askConsent: askConsent,
 	}))
 	if err := a.openBrowser(entrance); err != nil {
 		return grant{}, fmt.Errorf("opening the browser: %w", err)

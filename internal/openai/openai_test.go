@@ -200,6 +200,7 @@ func TestAuth_SignIn_ShouldRegisterANewClientAndStoreTheAccount(t *testing.T) {
 	require.NotEqual(t, h.authorize.Get("state"), h.authorize.Get("nonce"))
 	require.Empty(t, h.authorize.Get("id_token_hint"))
 	require.Empty(t, h.authorize.Get("login_hint"))
+	require.Empty(t, h.authorize.Get("prompt"))
 
 	redirect, err := url.Parse(h.authorize.Get("redirect_uri"))
 	require.NoError(t, err)
@@ -268,6 +269,7 @@ func TestAuth_SignIn_ShouldReuseTheRegisteredClientOnTheNextSignIn(t *testing.T)
 	}
 	require.Equal(t, wantAuthorize, pick(h.authorize, wantAuthorize))
 	require.Empty(t, h.authorize.Get("agent_name_hint"))
+	require.Empty(t, h.authorize.Get("prompt"))
 
 	requests := h.fake.requests()
 	require.Equal(t, clientID001, requests[1].Get("client_id"))
@@ -294,6 +296,28 @@ func TestAuth_SignIn_ShouldKeepTheSignInWhenPlanUsageIsNotGranted(t *testing.T) 
 		WelcomePending:   false,
 	}, account)
 	require.Equal(t, []string{"openid", "profile", "email", "offline_access", "resource.invoke"}, h.credentialsOf(account).Scopes)
+}
+
+func TestAuth_EnablePlanUsage_ShouldAskForConsentWithEveryScope(t *testing.T) {
+	sc := newRegistration()
+	sc.scope = planOffScope
+	h, first := newSignedIn(t, sc)
+	idToken := h.fake.lastIDToken()
+
+	account, err := h.auth.EnablePlanUsage(t.Context())
+
+	require.NoError(t, err)
+	wantAuthorize := url.Values{
+		"client_id":     {clientID001},
+		"id_token_hint": {idToken},
+		"scope":         {fullScope},
+		"prompt":        {"consent"},
+	}
+	require.Equal(t, wantAuthorize, pick(h.authorize, wantAuthorize))
+	first.PlanUsageEnabled = true
+	first.WelcomePending = true
+	require.Equal(t, first, account)
+	h.requireListed(first)
 }
 
 func TestAuth_SignIn_ShouldStopWhenTheUserNeverReturns(t *testing.T) {

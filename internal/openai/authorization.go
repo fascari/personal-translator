@@ -30,9 +30,10 @@ type (
 	}
 
 	authorizeHints struct {
-		hostID    string
-		agentName string
-		idToken   string
+		hostID     string
+		agentName  string
+		idToken    string
+		askConsent bool
 	}
 )
 
@@ -44,6 +45,9 @@ func (z authorization) url(hints authorizeHints) string {
 		oauth2.SetAuthURLParam("resource", resource),
 	}
 
+	if hints.askConsent {
+		opts = append(opts, oauth2.SetAuthURLParam("prompt", "consent"))
+	}
 	if z.saved.isEmpty() {
 		opts = append(opts, oauth2.SetAuthURLParam("agent_name_hint", hints.agentName))
 		return z.config(dynamicClientID).AuthCodeURL(z.state, opts...)
