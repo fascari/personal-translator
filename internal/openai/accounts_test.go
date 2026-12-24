@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -107,7 +108,7 @@ func TestAccounts_List_ShouldKeepTheSessionAfterARestart(t *testing.T) {
 	signedIn, err := h.signIn()
 	require.NoError(t, err)
 
-	accounts, err := NewAccounts(h.records, h.secrets).List(t.Context())
+	accounts, err := NewAccounts(h.records, h.secrets, h.clock).List(t.Context())
 
 	require.NoError(t, err)
 	require.Equal(t, []Account{signedIn}, accounts)
@@ -144,6 +145,13 @@ func TestAccounts_List_ShouldAskForSignInWithoutUsableTokens(t *testing.T) {
 				return nil
 			},
 		},
+		{
+			name: "should ask when the access token has expired",
+			spoil: func(h *harness, _ string) error {
+				h.now = fixedNow.Add(time.Hour)
+				return nil
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -167,6 +175,84 @@ func TestAccounts_List_ShouldAskForSignInWithoutUsableTokens(t *testing.T) {
 			}, accounts)
 		})
 	}
+}
+
+func TestAccounts_AccessToken_ShouldRefuseAnUnusableAccount(t *testing.T) {
+	noPlanUsage := newRegistration()
+	noPlanUsage.scope = "openid profile email offline_access resource.invoke"
+
+	tests := []struct {
+		name     string
+		scenario scenario
+		spoil    func(h *harness, id string)
+		wantErr  error
+	}{
+		{
+			name:     "should ask for a sign-in when the token has expired",
+			scenario: newRegistration(),
+			spoil: func(h *harness, _ string) {
+				h.now = fixedNow.Add(time.Hour)
+			},
+			wantErr: ErrSignInRequired,
+		},
+		{
+			name:     "should ask for a sign-in when the token is gone",
+			scenario: newRegistration(),
+			spoil: func(h *harness, id string) {
+				require.NoError(h.t, h.secrets.Delete(id))
+			},
+			wantErr: ErrSignInRequired,
+		},
+		{
+			name:     "should ask for a sign-in when the record says so",
+			scenario: newRegistration(),
+			spoil: func(h *harness, _ string) {
+				h.records.records[0].NeedsSignIn = true
+			},
+			wantErr: ErrSignInRequired,
+		},
+		{
+			name:     "should report a locked keychain as it is",
+			scenario: newRegistration(),
+			spoil: func(h *harness, _ string) {
+				h.secrets.fetchErr = errSecrets
+			},
+			wantErr: errSecrets,
+		},
+		{
+			name:     "should not use a plan the user did not share",
+			scenario: noPlanUsage,
+			spoil:    func(*harness, string) {},
+			wantErr:  ErrPlanUsageOff,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHarness(t, tt.scenario)
+			signedIn, err := h.signIn()
+			require.NoError(t, err)
+			tt.spoil(h, signedIn.ConnectionID)
+
+			token, err := h.accounts.accessToken(t.Context())
+
+			require.ErrorIs(t, err, tt.wantErr)
+			require.Empty(t, token)
+		})
+	}
+}
+
+func TestAuth_SignIn_ShouldStillHintTheAccountAfterTheTokenExpires(t *testing.T) {
+	h := newHarness(t, newRegistration())
+	_, err := h.signIn()
+	require.NoError(t, err)
+	firstIDToken := h.fake.lastIDToken()
+	h.now = fixedNow.Add(time.Hour)
+
+	h.fake.set(scenario{})
+	_, err = h.signIn()
+
+	require.NoError(t, err)
+	require.Equal(t, firstIDToken, h.authorize.Get("id_token_hint"))
 }
 
 func TestAccounts_AcknowledgeWelcome_ShouldShowTheWelcomeOnlyOnce(t *testing.T) {

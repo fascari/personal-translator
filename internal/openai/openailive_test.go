@@ -18,7 +18,7 @@ func TestAuth_SignIn_ShouldConnectToTheRealChatGPT(t *testing.T) {
 
 	secrets := &memorySecrets{}
 	auth := New(Options{
-		Accounts: NewAccounts(&memoryRecords{}, secrets),
+		Accounts: NewAccounts(&memoryRecords{}, secrets, time.Now),
 		HostIDs:  fixedHostID{},
 		OpenBrowser: func(entrance string) error {
 			return exec.CommandContext(t.Context(), "open", entrance).Run()

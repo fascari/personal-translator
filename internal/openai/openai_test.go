@@ -34,6 +34,7 @@ type harness struct {
 	secrets    *memorySecrets
 	httpClient *http.Client
 	timeout    time.Duration
+	now        time.Time
 	open       func(entrance string) error
 	authorize  url.Values
 }
@@ -50,9 +51,10 @@ func newHarness(t *testing.T, sc scenario) *harness {
 		fake:    newFakeAuth(t),
 		records: &memoryRecords{},
 		secrets: &memorySecrets{},
+		now:     fixedNow,
 	}
 	h.fake.set(sc)
-	h.accounts = NewAccounts(h.records, h.secrets)
+	h.accounts = NewAccounts(h.records, h.secrets, h.clock)
 	h.open = h.followRedirect
 	h.auth = h.newAuth()
 	return h
@@ -69,10 +71,12 @@ func (h *harness) newAuth() *Auth {
 		Issuer:        h.fake.server.URL,
 		HTTPClient:    h.httpClient,
 		SignInTimeout: h.timeout,
-		Now: func() time.Time {
-			return fixedNow
-		},
+		Now:           h.clock,
 	})
+}
+
+func (h *harness) clock() time.Time {
+	return h.now
 }
 
 func (h *harness) signIn() (Account, error) {

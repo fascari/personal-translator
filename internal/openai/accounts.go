@@ -43,6 +43,7 @@ type Account struct {
 type Accounts struct {
 	records Records
 	secrets Secrets
+	now     func() time.Time
 }
 
 type accountMetadata struct {
@@ -77,10 +78,11 @@ type savedAccount struct {
 	metadata accountMetadata
 }
 
-func NewAccounts(records Records, secrets Secrets) *Accounts {
+func NewAccounts(records Records, secrets Secrets, now func() time.Time) *Accounts {
 	return &Accounts{
 		records: records,
 		secrets: secrets,
+		now:     now,
 	}
 }
 
@@ -92,11 +94,11 @@ func (a *Accounts) List(ctx context.Context) ([]Account, error) {
 
 	var accounts []Account
 	for _, s := range saved {
-		_, err := a.credentials(s.record.ID)
-		if err != nil && !needsSignIn(err) {
+		_, err := a.activeCredentials(s.record)
+		if err != nil && !errors.Is(err, ErrSignInRequired) {
 			return nil, fmt.Errorf("listing ChatGPT accounts: %w", err)
 		}
-		s.record.NeedsSignIn = s.record.NeedsSignIn || err != nil
+		s.record.NeedsSignIn = err != nil
 		accounts = append(accounts, s.account())
 	}
 	return accounts, nil
@@ -117,6 +119,38 @@ func (a *Accounts) AcknowledgeWelcome(ctx context.Context, id string) error {
 		return fmt.Errorf("acknowledging the welcome of account %s: %w", id, err)
 	}
 	return nil
+}
+
+func (a *Accounts) accessToken(ctx context.Context) (string, error) {
+	saved, err := a.current(ctx)
+	if errors.Is(err, errNoAccount) {
+		return "", fmt.Errorf("reading the access token: %w: %w", ErrSignInRequired, err)
+	}
+	if err != nil {
+		return "", fmt.Errorf("reading the access token: %w", err)
+	}
+	creds, err := a.activeCredentials(saved.record)
+	if err != nil {
+		return "", fmt.Errorf("reading the access token: %w", err)
+	}
+	if !saved.metadata.PlanUsageEnabled {
+		return "", fmt.Errorf("reading the access token of account %s: %w", saved.record.ID, ErrPlanUsageOff)
+	}
+	return creds.Access, nil
+}
+
+func (a *Accounts) activeCredentials(r Record) (credentials, error) {
+	creds, err := a.credentials(r.ID)
+	if needsSignIn(err) {
+		return credentials{}, fmt.Errorf("%w: %w", ErrSignInRequired, err)
+	}
+	if err != nil {
+		return credentials{}, err
+	}
+	if r.NeedsSignIn || creds.expired(a.now()) {
+		return credentials{}, fmt.Errorf("using the credentials of account %s: %w", r.ID, ErrSignInRequired)
+	}
+	return creds, nil
 }
 
 func (a *Accounts) saved(ctx context.Context) ([]savedAccount, error) {
@@ -240,6 +274,10 @@ func needsSignIn(err error) bool {
 
 func (c credentials) allowPlanUsage() bool {
 	return c.Refresh != "" && slices.Contains(c.Scopes, planUsageScope)
+}
+
+func (c credentials) expired(now time.Time) bool {
+	return !now.Before(c.ExpiresAt)
 }
 
 func newSavedAccount(r Record) (savedAccount, error) {

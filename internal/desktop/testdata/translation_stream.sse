@@ -1,0 +1,9 @@
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","delta":"RESULT "}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","delta":"TEXT"}
+
+event: response.completed
+data: {"type":"response.completed","response":{"id":"resp_001","status":"completed","output":[],"usage":{"input_tokens":42}}}
+

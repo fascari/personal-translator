@@ -1,0 +1,8 @@
+event: response.created
+data: {"type":"response.created","sequence_number":0,"response":{"id":"resp_001","status":"in_progress","output":[]}}
+
+event: response.output_text.delta
+data: {"type":"response.output_text.delta","sequence_number":1,"item_id":"msg_001","output_index":0,"content_index":0,"delta":"Hey"}
+
+data: {"type":"response.output_text.delta","delta":SECRET-VALUE}
+

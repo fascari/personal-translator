@@ -1,0 +1,9 @@
+{
+  "model": "model-a",
+  "instructions": "Translate it.",
+  "input": [
+    {"role": "user", "content": "<text>Oi & tchau</text>"}
+  ],
+  "store": false,
+  "stream": true
+}

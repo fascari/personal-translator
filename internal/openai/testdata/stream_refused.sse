@@ -1,0 +1,6 @@
+event: response.refusal.done
+data: {"type":"response.refusal.done","sequence_number":1,"item_id":"msg_001","output_index":0,"content_index":0,"refusal":"SECRET-VALUE"}
+
+event: response.completed
+data: {"type":"response.completed","sequence_number":2,"response":{"id":"resp_001","status":"completed","output":[]}}
+

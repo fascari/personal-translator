@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -14,6 +15,7 @@ import (
 	"github.com/fascari/personal-translator/internal/database"
 	"github.com/fascari/personal-translator/internal/openai"
 	"github.com/fascari/personal-translator/internal/settings"
+	"github.com/fascari/personal-translator/internal/translate"
 )
 
 const (
@@ -38,8 +40,8 @@ func New(ctx context.Context, opts Options) (*application.App, error) {
 	app.Menu.SetApplicationMenu(newMenu())
 	app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:  appName,
-		Width:  900,
-		Height: 600,
+		Width:  560,
+		Height: 620,
 		URL:    "/",
 	})
 	return app, nil
@@ -54,6 +56,7 @@ func newAppOptions(ctx context.Context, opts Options) (application.Options, erro
 	accounts := openai.NewAccounts(
 		chatGPTRecords{store: connection.NewStore(db, time.Now)},
 		chatGPTSecrets{Secrets: opts.Secrets},
+		time.Now,
 	)
 	chatgpt := openai.New(openai.Options{
 		Accounts: accounts,
@@ -64,12 +67,26 @@ func newAppOptions(ctx context.Context, opts Options) (application.Options, erro
 		AgentName: appName,
 	})
 
+	translations := NewTranslationsService(TranslationsOptions{
+		Translator: translate.New(chatGPTGenerator{
+			responses: openai.NewResponses(openai.ResponsesOptions{Accounts: accounts}),
+		}),
+		Emit: func(delta TranslationDeltaDTO) {
+			application.Get().Event.Emit(translationDeltaEvent, delta)
+		},
+		Logger: opts.Logger,
+		IsDevelopment: sync.OnceValue(func() bool {
+			return application.Get().Env.Info().Debug
+		}),
+	})
+
 	return application.Options{
 		Name:        appName,
 		Description: "Translate and improve text in your own voice",
-		Logger:      opts.Logger,
+		Logger:      newWailsLogger(opts.Logger),
 		Services: []application.Service{
 			application.NewService(NewConnectionsService(chatgpt, accounts, opts.Logger)),
+			application.NewService(translations),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(opts.Assets),

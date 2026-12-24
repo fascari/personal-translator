@@ -1,0 +1,7 @@
+{
+  "models": [
+    {"slug": "model-hidden", "display_name": "Hidden", "visibility": "hide"},
+    {"slug": "model-a", "display_name": "Model A", "visibility": "list"},
+    {"slug": "model-b", "display_name": "Model B", "visibility": "list"}
+  ]
+}
