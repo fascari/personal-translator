@@ -528,7 +528,11 @@ func TestAuth_SignIn_ShouldDescribeARefusedCodeWithoutItsBody(t *testing.T) {
 				callbackClientID: clientID001,
 				tokenError:       "invalid_client",
 			},
-			wantErr: ResponseError{},
+			wantErr: ResponseError{
+				Status:    http.StatusBadRequest,
+				Code:      "invalid_client",
+				RequestID: requestID001,
+			},
 			wantText: `signing in to ChatGPT: exchanging code: the server answered 400, ` +
 				`code "invalid_client", request id "req_001"`,
 		},
@@ -562,7 +566,10 @@ func TestAuth_SignIn_ShouldNotResendTheCodeToARedirect(t *testing.T) {
 
 	_, err := h.signIn()
 
-	require.ErrorIs(t, err, ResponseError{})
+	require.ErrorIs(t, err, ResponseError{
+		Status:    http.StatusTemporaryRedirect,
+		RequestID: requestID001,
+	})
 	require.Len(t, h.fake.requests(), 1)
 	h.requireNothingSaved()
 }

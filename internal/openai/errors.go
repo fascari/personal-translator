@@ -55,11 +55,6 @@ func (e ResponseError) Error() string {
 	return fmt.Sprintf("the server answered %d, code %q, request id %q", e.Status, e.Code, e.RequestID)
 }
 
-func (ResponseError) Is(target error) bool {
-	_, ok := target.(ResponseError)
-	return ok
-}
-
 func newResponseError(resp *http.Response) ResponseError {
 	return ResponseError{
 		Status:    resp.StatusCode,
