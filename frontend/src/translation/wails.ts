@@ -1,0 +1,47 @@
+import { Events } from "@wailsio/runtime";
+import { TranslationsService } from "../../bindings/github.com/fascari/personal-translator/internal/desktop";
+import type { Translation, TranslationApi } from "./api";
+
+const deltaEvent = "translation:delta";
+
+interface DeltaDTO extends Translation {
+  requestId: string;
+}
+
+let requests = 0;
+
+function nextRequestId(): string {
+  requests += 1;
+  return `${String(Date.now())}-${String(requests)}`;
+}
+
+function isDelta(data: unknown): data is DeltaDTO {
+  return (
+    typeof data === "object" &&
+    data !== null &&
+    ["requestId", "text", "provider", "model"].every(
+      (key) => typeof (data as Record<string, unknown>)[key] === "string",
+    )
+  );
+}
+
+function toTranslation({ text, provider, model }: Translation): Translation {
+  return { text, provider, model };
+}
+
+export const wailsTranslationApi: TranslationApi = {
+  async translate(text, onDelta) {
+    const id = nextRequestId();
+    const stopListening = Events.On(deltaEvent, (event) => {
+      const data: unknown = event.data;
+      if (isDelta(data) && data.requestId === id) {
+        onDelta(toTranslation(data));
+      }
+    });
+    try {
+      return toTranslation(await TranslationsService.Translate({ id, text }));
+    } finally {
+      stopListening();
+    }
+  },
+};

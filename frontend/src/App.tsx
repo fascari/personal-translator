@@ -1,19 +1,23 @@
-import { Label, TextArea, TextField } from "react-aria-components";
 import type { ConnectionsApi } from "./connections/api";
 import { ConnectionsMenu } from "./connections/ConnectionsMenu";
+import type { TranslationApi } from "./translation/api";
+import { TranslationView } from "./translation/TranslationView";
 
-export function App({ connections }: { connections: ConnectionsApi }) {
+interface AppProps {
+  connections: ConnectionsApi;
+  translation: TranslationApi;
+}
+
+export function App({ connections, translation }: AppProps) {
   return (
-    <main className="flex h-screen flex-col gap-2 p-4">
-      <header className="flex justify-end">
-        <ConnectionsMenu api={connections} />
+    <main className="flex h-screen flex-col">
+      <header className="grid grid-cols-[1fr_auto_1fr] items-center px-4 py-2">
+        <h1 className="col-start-2 text-sm font-semibold">Translate</h1>
+        <div className="justify-self-end">
+          <ConnectionsMenu api={connections} />
+        </div>
       </header>
-      <TextField className="flex flex-1 flex-col gap-1">
-        <Label className="text-sm font-medium text-content-muted">
-          Source text
-        </Label>
-        <TextArea className="flex-1 resize-none rounded-md border border-border bg-surface-muted p-3 outline-none data-[focus-visible]:ring-2 data-[focus-visible]:ring-accent" />
-      </TextField>
+      <TranslationView api={translation} />
     </main>
   );
 }
