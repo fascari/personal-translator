@@ -39,6 +39,11 @@ export const wailsConnectionsApi: ConnectionsApi = {
     await ConnectionsService.CancelChatGPT();
   },
 
+  async signOutChatGPT(connectionId) {
+    const result = await ConnectionsService.SignOutChatGPT(connectionId);
+    return result.revoked ? "revoked" : "unconfirmed";
+  },
+
   async acknowledgeChatGPTWelcome(connectionId) {
     await ConnectionsService.AcknowledgeChatGPTWelcome(connectionId);
   },

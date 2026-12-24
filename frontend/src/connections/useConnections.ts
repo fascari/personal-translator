@@ -9,6 +9,12 @@ export type SignInState =
   | { kind: "waiting" }
   | { kind: "failed"; message: string };
 
+export type SignOutState =
+  | { kind: "idle" }
+  | { kind: "running" }
+  | { kind: "unconfirmed" }
+  | { kind: "failed"; message: string };
+
 const idle: SignInState = { kind: "idle" };
 
 function upsert(connections: Connection[], next: Connection): Connection[] {
@@ -25,6 +31,7 @@ export function useConnections(api: ConnectionsApi) {
   const [connections, setConnections] = useState<Connection[]>([]);
   const [listing, setListing] = useState<ListingState>("loading");
   const [signIn, setSignIn] = useState<SignInState>(idle);
+  const [signOut, setSignOut] = useState<SignOutState>({ kind: "idle" });
   const [listAttempt, setListAttempt] = useState(0);
 
   useEffect(() => {
@@ -59,6 +66,7 @@ export function useConnections(api: ConnectionsApi) {
   }, [listing]);
 
   const connectChatGPT = useCallback(async () => {
+    setSignOut({ kind: "idle" });
     setSignIn({ kind: "waiting" });
     try {
       const outcome = await api.connectChatGPT();
@@ -82,6 +90,28 @@ export function useConnections(api: ConnectionsApi) {
       // The sign-in is still open, so Cancel stays on screen to press again.
     }
   }, [api]);
+
+  const signOutChatGPT = useCallback(
+    async (connectionId: string) => {
+      setSignOut({ kind: "running" });
+      try {
+        const outcome = await api.signOutChatGPT(connectionId);
+        setConnections((current) =>
+          current.filter((connection) => connection.id !== connectionId),
+        );
+        // A list requested before the sign-out would bring the account back.
+        setListAttempt((current) => current + 1);
+        setSignOut({ kind: outcome === "revoked" ? "idle" : "unconfirmed" });
+      } catch (error) {
+        const message = errorMessage(
+          error,
+          "Sign-out could not be completed. Try again.",
+        );
+        setSignOut({ kind: "failed", message });
+      }
+    },
+    [api],
+  );
 
   const acknowledgeWelcome = useCallback(
     async (connectionId: string) => {
@@ -108,10 +138,12 @@ export function useConnections(api: ConnectionsApi) {
     connections,
     listing,
     signIn,
+    signOut,
     retryListing,
     refreshListing,
     connectChatGPT,
     cancelSignIn,
+    signOutChatGPT,
     acknowledgeWelcome,
   };
 }

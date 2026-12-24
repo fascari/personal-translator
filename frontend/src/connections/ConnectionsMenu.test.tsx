@@ -1,7 +1,7 @@
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import type { Connection, ConnectionsApi } from "./api";
+import type { Connection, ConnectionsApi, SignOutOutcome } from "./api";
 import { ConnectionsMenu } from "./ConnectionsMenu";
 
 const ana: Connection = {
@@ -17,6 +17,7 @@ function fakeApi(overrides: Partial<ConnectionsApi> = {}): ConnectionsApi {
     list: vi.fn(() => Promise.resolve([])),
     connectChatGPT: vi.fn(() => Promise.resolve(ana)),
     cancelChatGPT: vi.fn(() => Promise.resolve()),
+    signOutChatGPT: vi.fn(() => Promise.resolve("revoked" as const)),
     acknowledgeChatGPTWelcome: vi.fn(() => Promise.resolve()),
     ...overrides,
   };
@@ -382,5 +383,124 @@ describe("ConnectionsMenu", () => {
       }),
     ).toBeInTheDocument();
     expect(within(menu).getByText("Sign-in needed")).toBeInTheDocument();
+  });
+
+  it("should sign out from the keyboard and offer to continue again", async () => {
+    const user = userEvent.setup();
+    const signedOut = deferred<SignOutOutcome>();
+    const signOut = vi.fn(() => signedOut.promise);
+    const list = vi
+      .fn<ConnectionsApi["list"]>()
+      .mockResolvedValueOnce([ana])
+      .mockResolvedValueOnce([ana])
+      .mockResolvedValue([]);
+    render(<ConnectionsMenu api={fakeApi({ list, signOutChatGPT: signOut })} />);
+    const menu = await openMenu(user);
+    await within(menu).findByText("ana@example.com");
+
+    await user.tab();
+    expect(within(menu).getByRole("button", { name: "Sign out" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(await within(menu).findByText("Signing out…")).toBeInTheDocument();
+    await user.keyboard("{Enter}");
+    signedOut.resolve("revoked");
+
+    const again = await within(menu).findByRole("button", {
+      name: "Continue with ChatGPT",
+    });
+    expect(signOut).toHaveBeenCalledExactlyOnceWith("CONN001");
+    expect(within(menu).queryByText("ana@example.com")).not.toBeInTheDocument();
+    expect(within(menu).queryByRole("alert")).not.toBeInTheDocument();
+    await user.tab();
+    expect(again).toHaveFocus();
+  });
+
+  it("should tell when ChatGPT did not confirm the sign-out", async () => {
+    const user = userEvent.setup();
+    const list = vi
+      .fn<ConnectionsApi["list"]>()
+      .mockResolvedValueOnce([ana])
+      .mockResolvedValueOnce([ana])
+      .mockResolvedValue([]);
+    render(
+      <ConnectionsMenu
+        api={fakeApi({
+          list,
+          signOutChatGPT: () => Promise.resolve("unconfirmed"),
+        })}
+      />,
+    );
+    const menu = await openMenu(user);
+
+    await user.click(
+      await within(menu).findByRole("button", { name: "Sign out" }),
+    );
+
+    expect(await within(menu).findByRole("alert")).toHaveTextContent(
+      "You are signed out on this Mac, but ChatGPT did not confirm it. To make sure, disconnect Personal Translator in ChatGPT settings.",
+    );
+    expect(within(menu).queryByText("ana@example.com")).not.toBeInTheDocument();
+  });
+
+  it("should keep the account when the sign-out fails", async () => {
+    const user = userEvent.setup();
+    render(
+      <ConnectionsMenu
+        api={fakeApi({
+          list: () => Promise.resolve([ana]),
+          signOutChatGPT: () =>
+            Promise.reject(
+              new Error("Sign-out could not be completed. Try again."),
+            ),
+        })}
+      />,
+    );
+    const menu = await openMenu(user);
+
+    await user.click(
+      await within(menu).findByRole("button", { name: "Sign out" }),
+    );
+
+    expect(await within(menu).findByRole("alert")).toHaveTextContent(
+      "Sign-out could not be completed. Try again.",
+    );
+    expect(within(menu).getByText("ana@example.com")).toBeInTheDocument();
+    expect(
+      within(menu).getByRole("button", { name: "Sign out" }),
+    ).toBeInTheDocument();
+  });
+
+  it("should not bring back an account listed before the sign-out", async () => {
+    const user = userEvent.setup();
+    const stale = deferred<Connection[]>();
+    const list = vi
+      .fn<ConnectionsApi["list"]>()
+      .mockResolvedValueOnce([ana])
+      .mockReturnValueOnce(stale.promise)
+      .mockResolvedValue([]);
+    render(<ConnectionsMenu api={fakeApi({ list })} />);
+    const trigger = screen.getByRole("button", {
+      name: "Account and connections",
+    });
+    await waitFor(() => {
+      expect(list).toHaveBeenCalledOnce();
+    });
+    await user.click(trigger);
+    const menu = await screen.findByRole("dialog", {
+      name: "Account and connections",
+    });
+    await waitFor(() => {
+      expect(list).toHaveBeenCalledTimes(2);
+    });
+
+    await user.click(within(menu).getByRole("button", { name: "Sign out" }));
+    await within(menu).findByRole("button", { name: "Continue with ChatGPT" });
+    stale.resolve([ana]);
+    await stale.promise;
+
+    await waitFor(() => {
+      expect(list).toHaveBeenCalledTimes(3);
+    });
+    expect(within(menu).queryByText("ana@example.com")).not.toBeInTheDocument();
   });
 });

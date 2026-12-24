@@ -5,6 +5,7 @@ const service = vi.hoisted(() => ({
   List: vi.fn(),
   ConnectChatGPT: vi.fn(),
   CancelChatGPT: vi.fn(),
+  SignOutChatGPT: vi.fn(),
   AcknowledgeChatGPTWelcome: vi.fn(),
 }));
 
@@ -92,6 +93,21 @@ describe("wailsConnectionsApi", () => {
 
     expect(service.CancelChatGPT).toHaveBeenCalledOnce();
   });
+
+  it.each([
+    { revoked: true, outcome: "revoked" },
+    { revoked: false, outcome: "unconfirmed" },
+  ])(
+    "should say that a sign-out is $outcome",
+    async ({ revoked, outcome }) => {
+      service.SignOutChatGPT.mockResolvedValue({ revoked });
+
+      await expect(
+        wailsConnectionsApi.signOutChatGPT("CONN001"),
+      ).resolves.toBe(outcome);
+      expect(service.SignOutChatGPT).toHaveBeenCalledExactlyOnceWith("CONN001");
+    },
+  );
 
   it("should acknowledge the welcome of one connection", async () => {
     await wailsConnectionsApi.acknowledgeChatGPTWelcome("CONN001");

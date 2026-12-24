@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { Button, Dialog, DialogTrigger, Popover } from "react-aria-components";
 import type { ConnectionsApi } from "./api";
 import { ChatGPTRow } from "./ChatGPTRow";
+import { ChatGPTSignOutNotice } from "./ChatGPTSignOutNotice";
 import { ChatGPTWelcome } from "./ChatGPTWelcome";
 import { ContinueWithChatGPT } from "./ContinueWithChatGPT";
 import { useConnections } from "./useConnections";
@@ -15,10 +16,12 @@ export function ConnectionsMenu({ api }: { api: ConnectionsApi }) {
     connections,
     listing,
     signIn,
+    signOut,
     retryListing,
     refreshListing,
     connectChatGPT,
     cancelSignIn,
+    signOutChatGPT,
     acknowledgeWelcome,
   } = useConnections(api);
 
@@ -29,7 +32,7 @@ export function ConnectionsMenu({ api }: { api: ConnectionsApi }) {
     if (document.activeElement === document.body) {
       dialog.current?.focus();
     }
-  }, [listing, signIn.kind]);
+  }, [listing, signIn.kind, signOut.kind]);
 
   const welcome = connections.find(
     (connection) => connection.chatgpt?.welcomePending === true,
@@ -67,7 +70,12 @@ export function ConnectionsMenu({ api }: { api: ConnectionsApi }) {
           >
             <ul className="divide-y divide-border">
               {connections.map((connection) => (
-                <ChatGPTRow key={connection.id} connection={connection} />
+                <ChatGPTRow
+                  key={connection.id}
+                  connection={connection}
+                  isSigningOut={signOut.kind === "running"}
+                  onSignOut={() => void signOutChatGPT(connection.id)}
+                />
               ))}
             </ul>
             {listing === "failed" && (
@@ -97,6 +105,7 @@ export function ConnectionsMenu({ api }: { api: ConnectionsApi }) {
                 <ContinueWithChatGPT onPress={() => void connectChatGPT()} />
               )
             )}
+            <ChatGPTSignOutNotice signOut={signOut} />
             {signIn.kind === "failed" && (
               <p role="alert" className="text-sm text-content">
                 {signIn.message}

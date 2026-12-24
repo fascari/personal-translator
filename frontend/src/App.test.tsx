@@ -9,6 +9,7 @@ const connections: ConnectionsApi = {
   list: vi.fn(() => Promise.resolve([])),
   connectChatGPT: vi.fn(() => Promise.reject(new Error("not used"))),
   cancelChatGPT: vi.fn(() => Promise.resolve()),
+  signOutChatGPT: vi.fn(() => Promise.resolve("revoked" as const)),
   acknowledgeChatGPTWelcome: vi.fn(() => Promise.resolve()),
 };
 
