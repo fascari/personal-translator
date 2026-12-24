@@ -24,7 +24,8 @@ Run `task check` before reporting any change as done. Inside `frontend/`, `pnpm 
 ```
 main.go             boots only: logger, composition, Wails run
 internal/desktop/   the composition and the services bound to the frontend
-internal/openai/    Sign in with ChatGPT: the flow, loopback callback, ID token checks, accounts
+internal/translate/ provider-agnostic translation: the versioned prompt, the built-in profile, failure classes
+internal/openai/    Sign in with ChatGPT: the flow, loopback callback, ID token checks, accounts. Responses streaming
 internal/connection/ provider-agnostic connections table
 internal/database/  app.db: WAL, 0600, embedded migrations tracked by PRAGMA user_version
 internal/settings/  key-value settings, the host ID
@@ -55,7 +56,8 @@ Follow the `go-*` skills and the project's `.golangci.yml`. Tests use testify `r
 ## Logging and privacy
 
 - Use `log/slog` only. No `fmt.Println` or `log` for diagnostics.
-- Never log source text, results, tokens or `id_token_hint`. Never put them in an error message, a file or a value sent to the frontend.
+- Wails gets its logger through `newWailsLogger`, which drops Debug. At that level Wails logs the arguments and result of every bound call, which includes the user's text.
+- Never log source text, results, tokens or `id_token_hint`. Never put them in an error message or a file. Tokens never go to the frontend, and a result goes there only as the answer to its own request.
 - Diagnostics keep the HTTP status, the error code and `x-request-id`, only in memory or in development logs.
 - No telemetry and no analytics. Text reaches a provider only after an explicit user action. Background calls are allowed only for a connection the user already made, such as token refresh, model lists and Ollama version detection.
 - Credentials live only in the macOS Keychain. Everything else the app stores is in SQLite under `os.UserConfigDir()/PersonalTranslator/`.
