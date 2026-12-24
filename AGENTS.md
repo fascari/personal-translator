@@ -6,6 +6,13 @@ Personal Translator is a macOS desktop app that translates, improves and explain
 
 Tool versions are pinned in `mise.toml`: Go, Node, `task`, `golangci-lint` and the `wails3` CLI (v3.1.0). Run `mise install` once, then `corepack enable` so `pnpm` matches the `packageManager` field in `frontend/package.json`.
 
+macOS asks for the Keychain password after each rebuild of an ad-hoc signed app. To avoid that, `task dev` signs with the first valid Apple Development certificate it finds, and falls back to the ad-hoc signature when there is none. A free Apple Account is enough:
+
+1. In Xcode, open Settings > Apple Accounts, sign in, select the Personal Team, choose Manage Certificates and add an Apple Development certificate.
+2. Run `security find-identity -v -p codesigning`. If it lists 0 valid identities, add Apple's intermediate certificate, [AppleWWDRCAG3.cer](https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer), to the login keychain.
+
+Set `SIGN_IDENTITY` to choose another identity, or to `-` for the ad-hoc signature. `task package` always signs ad-hoc, because the certificate carries the developer's email address.
+
 Pin every dependency to an exact version, in `go.mod` (Wails stays on exactly 3.1.0, no nightlies) and in `frontend/package.json` (`@wailsio/runtime` stays on 3.1.0, Tailwind on 4.3.x). `frontend/pnpm-workspace.yaml` refuses packages published in the last seven days. Do not add an exclusion to get around it.
 
 ## Commands
@@ -25,7 +32,7 @@ Run `task check` before reporting any change as done. Inside `frontend/`, `pnpm 
 main.go             boots only: logger, composition, Wails run
 internal/desktop/   the composition and the services bound to the frontend
 internal/translate/ provider-agnostic translation: the versioned prompt, the built-in profile, failure classes
-internal/openai/    Sign in with ChatGPT: the flow, loopback callback, ID token checks, accounts. Responses streaming
+internal/openai/    Sign in with ChatGPT: the flow, loopback callback, ID token checks, accounts, token refresh, sign-out. Responses streaming
 internal/connection/ provider-agnostic connections table
 internal/database/  app.db: WAL, 0600, embedded migrations tracked by PRAGMA user_version
 internal/settings/  key-value settings, the host ID
@@ -68,7 +75,7 @@ Tests cannot show the native window, the menu or the Keychain, so a change with 
 
 1. Run `task dev`. The window opens with the text box.
 2. Copy some text in another app, click the text box and press Cmd+V, Cmd+Z and Cmd+C. All three must work.
-3. Once sign-in exists, sign in, translate, cancel, regenerate and copy.
+3. Once sign-in exists, sign in, translate, cancel, regenerate and copy. Sign out, check that step 4 finds no Keychain item, and sign in again. The connection keeps its id, and ChatGPT may ask for consent and send an email again.
 4. Check that the Keychain holds the app's item with `security find-generic-password` and that no token reached disk. Run `sqlite3 app.db .dump | grep -E 'access_token|refresh_token|eyJ|"(access|refresh|identity)":'` and `grep -a -E 'access_token|refresh_token|eyJ|"(access|refresh|identity)":' app.db-wal` inside the app's folder under `os.UserConfigDir()`. Both must find nothing. Run `grep -r` with the same pattern over the rest of that folder too.
 
 ## Git
