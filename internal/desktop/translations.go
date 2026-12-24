@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -10,6 +11,12 @@ import (
 
 const (
 	translationDeltaEvent = "translation:delta"
+
+	failureSignInRequired = "sign_in_required"
+	failureNotEnabled     = "not_enabled"
+	failureNotAllowed     = "not_allowed"
+	failureUsageLimit     = "usage_limit"
+	failureOther          = "other"
 )
 
 type (
@@ -23,7 +30,13 @@ type (
 		Provider string `json:"provider"`
 		Model    string `json:"model"`
 
-		Cancelled bool `json:"cancelled"`
+		Cancelled bool                   `json:"cancelled"`
+		Failure   *TranslationFailureDTO `json:"failure,omitempty"`
+	}
+
+	TranslationFailureDTO struct {
+		Kind    string `json:"kind"`
+		Message string `json:"message"`
 	}
 
 	TranslationDeltaDTO struct {
@@ -57,7 +70,7 @@ func NewTranslationsService(opts TranslationsOptions) *TranslationsService {
 	}
 }
 
-func (s *TranslationsService) Translate(ctx context.Context, req TranslationRequestDTO) (TranslationDTO, error) {
+func (s *TranslationsService) Translate(ctx context.Context, req TranslationRequestDTO) TranslationDTO {
 	result, err := s.translator.Translate(ctx, translate.Request{
 		Text:    req.Text,
 		Profile: translate.Neutral(),
@@ -70,12 +83,12 @@ func (s *TranslationsService) Translate(ctx context.Context, req TranslationRequ
 		})
 	})
 	if ctx.Err() != nil {
-		return TranslationDTO{Cancelled: true}, nil
+		return TranslationDTO{Cancelled: true}
 	}
 	if err != nil {
-		message := translationMessage(err)
-		s.logFailure(message, err)
-		return TranslationDTO{}, message
+		failure := translationFailure(err)
+		s.logFailure(failure, err)
+		return TranslationDTO{Failure: &failure}
 	}
 
 	if s.isDevelopment() {
@@ -85,40 +98,82 @@ func (s *TranslationsService) Translate(ctx context.Context, req TranslationRequ
 		Text:     result.Text,
 		Provider: result.Provider,
 		Model:    result.Model,
-	}, nil
+	}
 }
 
-func (s *TranslationsService) logFailure(message userMessage, err error) {
-	attrs := []any{"reason", string(message)}
+func (s *TranslationsService) logFailure(failure TranslationFailureDTO, err error) {
+	attrs := []any{"kind", failure.Kind, "reason", failure.Message}
 	if s.isDevelopment() {
 		attrs = append(attrs, "error", err)
 	}
 	s.logger.Warn("translation did not complete", attrs...)
 }
 
-func translationMessage(err error) userMessage {
-	switch {
-	case errors.Is(err, translate.ErrNoText):
-		return "There is no text to translate."
-	case errors.Is(err, translate.ErrNoResult):
-		return "The model returned no text. Try again."
-	case errors.Is(err, translate.ErrSignInRequired):
-		return "You need to sign in again. Open Account and connections to continue."
-	case errors.Is(err, translate.ErrNotAllowed):
-		return "This account can't be used for translations. Check it in Account and connections."
-	case errors.Is(err, translate.ErrUsageLimit):
-		return "The usage limit of this account was reached. Check its plan usage and try again later."
-	case errors.Is(err, translate.ErrUnavailable):
-		return "The provider can't be reached right now. Try again in a moment."
-	case errors.Is(err, translate.ErrRefused):
-		return "The model declined to translate this text."
-	case errors.Is(err, translate.ErrIncomplete):
-		return "The model stopped before the end, so the partial result was discarded. Try again."
-	case errors.Is(err, translate.ErrInterrupted):
-		return "The connection dropped before the result was complete. Try again."
-	case errors.Is(err, translate.ErrTimedOut):
-		return "The provider took too long to answer. Try again."
-	default:
-		return "The translation could not be completed. Try again."
+func translationFailure(err error) TranslationFailureDTO {
+	failures := []struct {
+		cause   error
+		kind    string
+		message string
+	}{
+		{
+			cause:   translate.ErrNoText,
+			message: "There is no text to translate.",
+		},
+		{
+			cause:   translate.ErrNoResult,
+			message: "The model returned no text. Try again.",
+		},
+		{
+			cause:   translate.ErrSignInRequired,
+			kind:    failureSignInRequired,
+			message: "You need to sign in to translate.",
+		},
+		{
+			cause:   translate.ErrNotEnabled,
+			kind:    failureNotEnabled,
+			message: "This account is not enabled for translations yet.",
+		},
+		{
+			cause:   translate.ErrNotAllowed,
+			kind:    failureNotAllowed,
+			message: "This account can't be used for translations.",
+		},
+		{
+			cause:   translate.ErrUsageLimit,
+			kind:    failureUsageLimit,
+			message: "The usage limit of this account was reached.",
+		},
+		{
+			cause:   translate.ErrUnavailable,
+			message: "The provider can't be reached right now. Try again in a moment.",
+		},
+		{
+			cause:   translate.ErrRefused,
+			message: "The model declined to translate this text.",
+		},
+		{
+			cause:   translate.ErrIncomplete,
+			message: "The model stopped before the end, so the partial result was discarded. Try again.",
+		},
+		{
+			cause:   translate.ErrInterrupted,
+			message: "The connection dropped before the result was complete. Try again.",
+		},
+		{
+			cause:   translate.ErrTimedOut,
+			message: "The provider took too long to answer. Try again.",
+		},
+	}
+	for _, f := range failures {
+		if errors.Is(err, f.cause) {
+			return TranslationFailureDTO{
+				Kind:    cmp.Or(f.kind, failureOther),
+				Message: f.message,
+			}
+		}
+	}
+	return TranslationFailureDTO{
+		Kind:    failureOther,
+		Message: "The translation could not be completed. Try again.",
 	}
 }

@@ -44,9 +44,9 @@ func TestTranslationsService_Translate_ShouldTranslateWithTheRealChatGPT(t *test
 		"Pode deixar que eu resolvo, não esquenta",
 		"escreva pra Bia em tom descontraído, terminei o painel, dá uma olhada quando der",
 	} {
-		got, err := h.service.Translate(t.Context(), TranslationRequestDTO{Text: text})
+		got := h.service.Translate(t.Context(), TranslationRequestDTO{Text: text})
 
-		require.NoError(t, err, h.logs.String())
+		require.Nil(t, got.Failure, h.logs.String())
 		require.NotEqual(t, text, got.Text)
 		require.Equal(t, "ChatGPT", got.Provider)
 		t.Logf("%s\n-> %s (%s)", text, got.Text, got.Model)

@@ -129,7 +129,7 @@ func chatGPTFailure(err error) error {
 		},
 		{
 			cause: openai.ErrPlanUsageOff,
-			class: translate.ErrNotAllowed,
+			class: translate.ErrNotEnabled,
 		},
 		{
 			cause: openai.ErrNotAllowed,

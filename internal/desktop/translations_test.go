@@ -69,6 +69,14 @@ type (
 		dropped     chan struct{}
 	}
 
+	disconnectedServer struct{}
+
+	chatGPTStack struct {
+		generator chatGPTGenerator
+		accounts  *openai.Accounts
+		secrets   *keychaintest.Memory
+	}
+
 	failingResponses struct {
 		err error
 	}
@@ -138,6 +146,20 @@ func (s stallingServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	close(s.dropped)
 }
 
+func (disconnectedServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	issuer := "https://" + r.Host
+	switch r.URL.Path {
+	case "/.well-known/openid-configuration":
+		_, _ = fmt.Fprintf(w, `{"issuer":%q,"token_endpoint":%q}`, issuer, issuer+"/token")
+	case "/token":
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, `{"error":"invalid_grant"}`)
+	default:
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = io.WriteString(w, `{"detail":"SECRET"}`)
+	}
+}
+
 func (f failingResponses) Stream(context.Context, openai.ResponseRequest, func(openai.ResponseDelta)) (openai.Response, error) {
 	return openai.Response{}, f.err
 }
@@ -163,6 +185,11 @@ func newTranslationHarness(generator translate.Generator, development bool) *tra
 
 func newChatGPTGenerator(t *testing.T, server http.Handler) chatGPTGenerator {
 	t.Helper()
+	return newChatGPTStack(t, server).generator
+}
+
+func newChatGPTStack(t *testing.T, server http.Handler) chatGPTStack {
+	t.Helper()
 
 	secrets := keychaintest.NewMemory()
 	require.NoError(t, secrets.Save("CONN001", credentialsFile))
@@ -173,17 +200,24 @@ func newChatGPTGenerator(t *testing.T, server http.Handler) chatGPTGenerator {
 
 	endpoint := httptest.NewTLSServer(server)
 	t.Cleanup(endpoint.Close)
-	return chatGPTGenerator{
-		responses: openai.NewResponses(openai.ResponsesOptions{
-			Session: openai.NewSession(openai.SessionOptions{
-				Accounts: openai.NewAccounts(records, chatGPTSecrets{Secrets: secrets}),
-				Now: func() time.Time {
-					return savedAt
-				},
+	accounts := openai.NewAccounts(records, chatGPTSecrets{Secrets: secrets})
+	return chatGPTStack{
+		accounts: accounts,
+		secrets:  secrets,
+		generator: chatGPTGenerator{
+			responses: openai.NewResponses(openai.ResponsesOptions{
+				Session: openai.NewSession(openai.SessionOptions{
+					Accounts:   accounts,
+					Issuer:     endpoint.URL,
+					HTTPClient: endpoint.Client(),
+					Now: func() time.Time {
+						return savedAt
+					},
+				}),
+				BaseURL:    endpoint.URL + "/v1",
+				HTTPClient: endpoint.Client(),
 			}),
-			BaseURL:    endpoint.URL + "/v1",
-			HTTPClient: endpoint.Client(),
-		}),
+		},
 	}
 }
 
@@ -226,9 +260,8 @@ func TestTranslationsService_Translate_ShouldWorkTheSameForEachProvider(t *testi
 		t.Run(tt.name, func(t *testing.T) {
 			h := newTranslationHarness(tt.generator(t), true)
 
-			got, err := h.service.Translate(t.Context(), translationRequest())
+			got := h.service.Translate(t.Context(), translationRequest())
 
-			require.NoError(t, err)
 			require.Equal(t, TranslationDTO{
 				Text:     resultText,
 				Provider: tt.provider,
@@ -259,9 +292,9 @@ func TestTranslationsService_Translate_ShouldWorkTheSameForEachProvider(t *testi
 func TestTranslationsService_Translate_ShouldLogNothingOutsideDevelopment(t *testing.T) {
 	h := newTranslationHarness(fakeGenerator{pieces: []string{resultText}}, false)
 
-	_, err := h.service.Translate(t.Context(), translationRequest())
+	got := h.service.Translate(t.Context(), translationRequest())
 
-	require.NoError(t, err)
+	require.Nil(t, got.Failure)
 	require.Empty(t, h.logs.String())
 }
 
@@ -271,15 +304,63 @@ func TestTranslationsService_Translate_ShouldKeepAFailureOutOfTheLogAndTheUI(t *
 		body:   []byte(`{"error":{"code":"subscription_sharing_usage_limit_exceeded","message":"SOURCE TEXT SECRET"}}`),
 	}), true)
 
-	got, err := h.service.Translate(t.Context(), translationRequest())
+	got := h.service.Translate(t.Context(), translationRequest())
 
-	require.EqualError(t, err, "The usage limit of this account was reached. Check its plan usage and try again later.")
-	require.Empty(t, got)
+	require.Equal(t, TranslationDTO{
+		Failure: &TranslationFailureDTO{
+			Kind:    "usage_limit",
+			Message: "The usage limit of this account was reached.",
+		},
+	}, got)
 	require.Contains(t, h.logs.String(), "subscription_sharing_usage_limit_exceeded")
 	require.Contains(t, h.logs.String(), "429")
 	for _, private := range []string{sourceText, "SECRET"} {
 		require.NotContains(t, h.logs.String(), private)
 	}
+}
+
+func TestTranslationsService_Translate_ShouldLeadADisconnectedAccountToASignIn(t *testing.T) {
+	stack := newChatGPTStack(t, disconnectedServer{})
+	h := newTranslationHarness(stack.generator, true)
+	connections := NewConnectionsService(ConnectionsOptions{
+		Accounts: stack.accounts,
+		Logger:   slog.New(slog.DiscardHandler),
+	})
+
+	got := h.service.Translate(t.Context(), translationRequest())
+	listed, err := connections.List(t.Context())
+
+	require.Equal(t, TranslationDTO{
+		Failure: &TranslationFailureDTO{
+			Kind:    "sign_in_required",
+			Message: "You need to sign in to translate.",
+		},
+	}, got)
+	require.NoError(t, err)
+	require.Equal(t, []ConnectionDTO{
+		{
+			ID:       "CONN001",
+			Provider: "chatgpt",
+			Label:    "ana@example.com",
+			Status:   "needs_sign_in",
+			ChatGPT:  &ChatGPTDTO{PlanUsage: "enabled"},
+		},
+	}, listed)
+	_, err = stack.secrets.Fetch("CONN001")
+	require.NoError(t, err)
+	require.NotContains(t, h.logs.String(), "SECRET")
+}
+
+func TestTranslationDTO_ShouldKeepTheNamesTheFrontendReads(t *testing.T) {
+	encoded, err := json.Marshal(TranslationDTO{
+		Failure: &TranslationFailureDTO{
+			Kind:    "usage_limit",
+			Message: "The limit was reached.",
+		},
+	})
+
+	require.NoError(t, err)
+	require.JSONEq(t, `{"text":"","provider":"","model":"","cancelled":false,"failure":{"kind":"usage_limit","message":"The limit was reached."}}`, string(encoded))
 }
 
 func TestTranslationsService_Translate_ShouldKeepDiagnosticsOutOfAReleaseLog(t *testing.T) {
@@ -288,11 +369,11 @@ func TestTranslationsService_Translate_ShouldKeepDiagnosticsOutOfAReleaseLog(t *
 		body:   []byte(`{"error":{"code":"subscription_sharing_usage_limit_exceeded"}}`),
 	}), false)
 
-	_, err := h.service.Translate(t.Context(), translationRequest())
+	got := h.service.Translate(t.Context(), translationRequest())
 
-	require.Error(t, err)
+	require.NotNil(t, got.Failure)
 	require.Contains(t, h.logs.String(), "The usage limit of this account was reached.")
-	for _, diagnostic := range []string{"429", "subscription_sharing", "request id"} {
+	for _, diagnostic := range []string{"answered 429", "subscription_sharing", "request id"} {
 		require.NotContains(t, h.logs.String(), diagnostic)
 	}
 }
@@ -303,71 +384,85 @@ func TestTranslationsService_Translate_ShouldExplainAFailure(t *testing.T) {
 	tests := []struct {
 		name string
 		err  error
+		kind string
 		want string
 	}{
 		{
 			name: "should ask for a sign-in",
 			err:  openai.ErrSignInRequired,
-			want: "You need to sign in again. Open Account and connections to continue.",
+			kind: "sign_in_required",
+			want: "You need to sign in to translate.",
 		},
 		{
 			name: "should explain an account without plan usage",
 			err:  openai.ErrPlanUsageOff,
-			want: "This account can't be used for translations. Check it in Account and connections.",
+			kind: "not_enabled",
+			want: "This account is not enabled for translations yet.",
 		},
 		{
 			name: "should explain an account that is not allowed",
 			err:  openai.ErrNotAllowed,
-			want: "This account can't be used for translations. Check it in Account and connections.",
+			kind: "not_allowed",
+			want: "This account can't be used for translations.",
 		},
 		{
 			name: "should explain the usage limit",
 			err:  openai.ErrUsageLimit,
-			want: "The usage limit of this account was reached. Check its plan usage and try again later.",
+			kind: "usage_limit",
+			want: "The usage limit of this account was reached.",
 		},
 		{
 			name: "should explain an outage",
 			err:  openai.ErrUnavailable,
+			kind: "other",
 			want: "The provider can't be reached right now. Try again in a moment.",
 		},
 		{
 			name: "should explain an account without models",
 			err:  openai.ErrNoModel,
+			kind: "other",
 			want: "The provider can't be reached right now. Try again in a moment.",
 		},
 		{
 			name: "should explain a model list it cannot read",
 			err:  openai.ErrUnreadableModels,
+			kind: "other",
 			want: "The provider can't be reached right now. Try again in a moment.",
 		},
 		{
 			name: "should explain a refusal",
 			err:  openai.ErrRefused,
+			kind: "other",
 			want: "The model declined to translate this text.",
 		},
 		{
 			name: "should explain an incomplete result",
 			err:  openai.ErrIncomplete,
+			kind: "other",
 			want: "The model stopped before the end, so the partial result was discarded. Try again.",
 		},
 		{
 			name: "should explain a dropped connection",
 			err:  openai.ErrInterrupted,
+			kind: "other",
 			want: "The connection dropped before the result was complete. Try again.",
 		},
 		{
 			name: "should call a deadline a timeout even when the provider looks unavailable",
 			err:  fmt.Errorf("%w: %w", openai.ErrUnavailable, context.DeadlineExceeded),
+			kind: "other",
 			want: "The provider took too long to answer. Try again.",
 		},
 		{
 			name: "should give a generic message for a rejected request",
 			err:  openai.ErrRequestRejected,
+			kind: "other",
 			want: generic,
 		},
 		{
 			name: "should give a generic message for anything else",
 			err:  errors.New("database is locked"),
+			kind: "other",
 			want: generic,
 		},
 	}
@@ -375,9 +470,14 @@ func TestTranslationsService_Translate_ShouldExplainAFailure(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			h := newTranslationHarness(chatGPTGenerator{responses: failingResponses{err: fmt.Errorf("asking: %w", tt.err)}}, true)
 
-			_, err := h.service.Translate(t.Context(), translationRequest())
+			got := h.service.Translate(t.Context(), translationRequest())
 
-			require.EqualError(t, err, tt.want)
+			require.Equal(t, TranslationDTO{
+				Failure: &TranslationFailureDTO{
+					Kind:    tt.kind,
+					Message: tt.want,
+				},
+			}, got)
 			require.Contains(t, h.logs.String(), "level=WARN")
 			require.Contains(t, h.logs.String(), tt.err.Error())
 		})
@@ -433,9 +533,8 @@ func TestTranslationsService_Translate_ShouldStopQuietlyWhenCancelled(t *testing
 			h := newTranslationHarness(newChatGPTGenerator(t, server), true)
 			h.onEmit = cancel
 
-			got, err := h.service.Translate(ctx, translationRequest())
+			got := h.service.Translate(ctx, translationRequest())
 
-			require.NoError(t, err)
 			require.Equal(t, TranslationDTO{Cancelled: true}, got)
 			require.Empty(t, h.logs.String())
 			require.Equal(t, tt.wantEmitted, h.emitted)
@@ -455,9 +554,8 @@ func TestTranslationsService_Translate_ShouldDiscardAResultThatEndsAfterTheCance
 	defer cancel()
 	h.onEmit = cancel
 
-	got, err := h.service.Translate(ctx, translationRequest())
+	got := h.service.Translate(ctx, translationRequest())
 
-	require.NoError(t, err)
 	require.Equal(t, TranslationDTO{Cancelled: true}, got)
 	require.Empty(t, h.logs.String())
 }
@@ -471,11 +569,10 @@ func TestTranslationsService_Translate_ShouldSendOneIdenticalRequestToRegenerate
 	again := translationRequest()
 	again.ID = "REQ002"
 
-	first, err := h.service.Translate(t.Context(), translationRequest())
-	require.NoError(t, err)
-	second, err := h.service.Translate(t.Context(), again)
-	require.NoError(t, err)
+	first := h.service.Translate(t.Context(), translationRequest())
+	second := h.service.Translate(t.Context(), again)
 
+	require.Equal(t, resultText, first.Text)
 	require.Equal(t, first, second)
 	modelList := chatGPTRequest{path: "/v1/models"}
 	generation := chatGPTRequest{
@@ -506,9 +603,14 @@ func TestTranslationsService_Translate_ShouldExplainTextItCannotUse(t *testing.T
 		t.Run(tt.name, func(t *testing.T) {
 			h := newTranslationHarness(fakeGenerator{}, false)
 
-			_, err := h.service.Translate(t.Context(), TranslationRequestDTO{Text: tt.text})
+			got := h.service.Translate(t.Context(), TranslationRequestDTO{Text: tt.text})
 
-			require.EqualError(t, err, tt.want)
+			require.Equal(t, TranslationDTO{
+				Failure: &TranslationFailureDTO{
+					Kind:    "other",
+					Message: tt.want,
+				},
+			}, got)
 		})
 	}
 }

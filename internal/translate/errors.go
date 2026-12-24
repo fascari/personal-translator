@@ -6,6 +6,7 @@ var (
 	ErrNoText         = errors.New("there is no text to translate")
 	ErrNoResult       = errors.New("the model returned no text")
 	ErrSignInRequired = errors.New("the provider needs a sign-in")
+	ErrNotEnabled     = errors.New("the account has not enabled this use")
 	ErrNotAllowed     = errors.New("the account may not use this provider")
 	ErrUsageLimit     = errors.New("the usage limit was reached")
 	ErrUnavailable    = errors.New("the provider is unavailable")
