@@ -16,6 +16,7 @@ export function ConnectionsMenu({ api }: { api: ConnectionsApi }) {
     listing,
     signIn,
     retryListing,
+    refreshListing,
     connectChatGPT,
     cancelSignIn,
     acknowledgeWelcome,
@@ -42,7 +43,13 @@ export function ConnectionsMenu({ api }: { api: ConnectionsApi }) {
 
   return (
     <>
-      <DialogTrigger>
+      <DialogTrigger
+        onOpenChange={(isOpen) => {
+          if (isOpen) {
+            refreshListing();
+          }
+        }}
+      >
         <Button
           aria-label={label}
           className="flex size-8 items-center justify-center rounded-full bg-surface-muted text-sm font-medium outline-none data-[focus-visible]:ring-2 data-[focus-visible]:ring-accent data-[hovered]:opacity-80"

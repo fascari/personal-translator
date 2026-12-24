@@ -365,4 +365,22 @@ describe("ConnectionsMenu", () => {
       screen.queryByRole("dialog", { name: "You're using your ChatGPT plan" }),
     ).not.toBeInTheDocument();
   });
+
+  it("should notice an expired session when it opens again", async () => {
+    const user = userEvent.setup();
+    const list = vi
+      .fn<ConnectionsApi["list"]>()
+      .mockResolvedValueOnce([ana])
+      .mockResolvedValue([{ ...ana, status: "needs_sign_in" }]);
+    render(<ConnectionsMenu api={fakeApi({ list })} />);
+
+    const menu = await openMenu(user);
+
+    expect(
+      await within(menu).findByRole("button", {
+        name: "Continue with ChatGPT",
+      }),
+    ).toBeInTheDocument();
+    expect(within(menu).getByText("Sign-in needed")).toBeInTheDocument();
+  });
 });

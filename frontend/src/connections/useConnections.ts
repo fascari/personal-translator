@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { errorMessage } from "../errorMessage";
 import type { Connection, ConnectionsApi } from "./api";
 
 export type ListingState = "loading" | "loaded" | "failed";
@@ -18,13 +19,6 @@ function upsert(connections: Connection[], next: Connection): Connection[] {
   return connections.map((connection) =>
     connection.id === next.id ? next : connection,
   );
-}
-
-function messageOf(error: unknown): string {
-  if (error instanceof Error && error.message !== "") {
-    return error.message;
-  }
-  return "Sign-in could not be completed. Try again.";
 }
 
 export function useConnections(api: ConnectionsApi) {
@@ -58,6 +52,12 @@ export function useConnections(api: ConnectionsApi) {
     setListAttempt((current) => current + 1);
   }, []);
 
+  const refreshListing = useCallback(() => {
+    if (listing === "loaded") {
+      setListAttempt((current) => current + 1);
+    }
+  }, [listing]);
+
   const connectChatGPT = useCallback(async () => {
     setSignIn({ kind: "waiting" });
     try {
@@ -67,7 +67,11 @@ export function useConnections(api: ConnectionsApi) {
       }
       setSignIn(idle);
     } catch (error) {
-      setSignIn({ kind: "failed", message: messageOf(error) });
+      const message = errorMessage(
+        error,
+        "Sign-in could not be completed. Try again.",
+      );
+      setSignIn({ kind: "failed", message });
     }
   }, [api]);
 
@@ -105,6 +109,7 @@ export function useConnections(api: ConnectionsApi) {
     listing,
     signIn,
     retryListing,
+    refreshListing,
     connectChatGPT,
     cancelSignIn,
     acknowledgeWelcome,
