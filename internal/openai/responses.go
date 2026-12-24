@@ -86,6 +86,34 @@ func (r *Responses) Stream(ctx context.Context, req ResponseRequest, onDelta fun
 	if err != nil {
 		return Response{}, fmt.Errorf("asking ChatGPT: %w", err)
 	}
+	started := false
+	forward := func(d ResponseDelta) {
+		started = true
+		onDelta(d)
+	}
+	response, err := r.askWith(ctx, access, req, forward)
+	if !errors.Is(err, errTokenRejected) {
+		return response, err
+	}
+
+	renewed, renewErr := r.session.renewAccess(ctx, access)
+	if renewErr != nil {
+		return Response{}, errors.Join(renewErr, err)
+	}
+	if started {
+		return Response{}, fmt.Errorf("%w: %w", ErrInterrupted, err)
+	}
+	response, err = r.askWith(ctx, renewed, req, forward)
+	if errors.Is(err, errTokenRejected) {
+		return Response{}, errors.Join(
+			fmt.Errorf("%w: %w", ErrSignInRequired, err),
+			r.session.rejectAccess(ctx, renewed),
+		)
+	}
+	return response, err
+}
+
+func (r *Responses) askWith(ctx context.Context, access tokenAccess, req ResponseRequest, onDelta func(ResponseDelta)) (Response, error) {
 	ctx, release := access.bind(ctx)
 	defer release()
 

@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -39,6 +41,9 @@ type (
 		body         string
 		abort        bool
 		stall        bool
+
+		rejectedAt     string
+		rejectedTokens []string
 
 		mu       sync.Mutex
 		received []recordedRequest
@@ -73,6 +78,11 @@ func newFakeResponses(t *testing.T) *fakeResponses {
 func (f *fakeResponses) models(w http.ResponseWriter, r *http.Request) {
 	f.record(r)
 	w.Header().Set("x-request-id", requestID001)
+	if f.rejects(r) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = io.WriteString(w, `{"detail":"SECRET-VALUE"}`)
+		return
+	}
 	w.WriteHeader(f.modelsStatus)
 	_, _ = io.WriteString(w, f.modelsBody)
 }
@@ -80,6 +90,11 @@ func (f *fakeResponses) models(w http.ResponseWriter, r *http.Request) {
 func (f *fakeResponses) responses(w http.ResponseWriter, r *http.Request) {
 	f.record(r)
 	w.Header().Set("x-request-id", requestID001)
+	if f.rejects(r) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = io.WriteString(w, `{"detail":"SECRET-VALUE"}`)
+		return
+	}
 	if f.status == http.StatusOK {
 		w.Header().Set("Content-Type", "text/event-stream")
 	}
@@ -95,6 +110,11 @@ func (f *fakeResponses) responses(w http.ResponseWriter, r *http.Request) {
 	if f.abort {
 		panic(http.ErrAbortHandler)
 	}
+}
+
+func (f *fakeResponses) rejects(r *http.Request) bool {
+	token := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
+	return r.URL.Path == f.rejectedAt && slices.Contains(f.rejectedTokens, token)
 }
 
 func (f *fakeResponses) record(r *http.Request) {
@@ -122,11 +142,24 @@ func (f *fakeResponses) client(t *testing.T) *Responses {
 	h := newHarness(t, newRegistration())
 	_, err := h.signIn()
 	require.NoError(t, err)
+	return f.clientOf(h)
+}
+
+func (f *fakeResponses) clientOf(h *harness) *Responses {
 	return NewResponses(ResponsesOptions{
 		Session:    h.session,
 		BaseURL:    f.server.URL + "/v1",
 		HTTPClient: f.server.Client(),
 	})
+}
+
+func (f *fakeResponses) calls() []string {
+	requests := f.requests()
+	calls := make([]string, 0, len(requests))
+	for _, r := range requests {
+		calls = append(calls, r.path+" "+r.header.Get("Authorization"))
+	}
+	return calls
 }
 
 func translationRequest() ResponseRequest {
@@ -197,6 +230,11 @@ func TestResponses_Stream_ShouldFailWithoutACompletedResponse(t *testing.T) {
 			name:    "should report a usage limit reached halfway",
 			stream:  "stream_usage_limit.sse",
 			wantErr: ErrUsageLimit,
+		},
+		{
+			name:    "should report a rate limit reached halfway",
+			stream:  "stream_rate_limit.sse",
+			wantErr: ErrUnavailable,
 		},
 		{
 			name:    "should report an incomplete response",
@@ -288,12 +326,6 @@ func TestResponses_Stream_ShouldClassifyARefusedRequestAndNotRepeatIt(t *testing
 		wantErr error
 	}{
 		{
-			name:    "should ask for a sign-in on a bare 401",
-			status:  http.StatusUnauthorized,
-			body:    detail,
-			wantErr: ErrSignInRequired,
-		},
-		{
 			name:    "should report a bare 403 as not allowed",
 			status:  http.StatusForbidden,
 			body:    detail,
@@ -320,13 +352,6 @@ func TestResponses_Stream_ShouldClassifyARefusedRequestAndNotRepeatIt(t *testing
 			wantErr: ErrUnavailable,
 		},
 		{
-			name:    "should ask for a sign-in when the user is not valid",
-			status:  http.StatusBadRequest,
-			body:    `{"error":{"code":"subscription_sharing_invalid_user"}}`,
-			code:    "subscription_sharing_invalid_user",
-			wantErr: ErrSignInRequired,
-		},
-		{
 			name:    "should report a user who is not eligible",
 			status:  http.StatusBadRequest,
 			body:    `{"error":{"code":"subscription_sharing_user_not_eligible"}}`,
@@ -339,6 +364,34 @@ func TestResponses_Stream_ShouldClassifyARefusedRequestAndNotRepeatIt(t *testing
 			body:    `{"error":{"code":"subscription_sharing_user_unavailable"}}`,
 			code:    "subscription_sharing_user_unavailable",
 			wantErr: ErrUnavailable,
+		},
+		{
+			name:    "should report usage that cannot be checked as unavailable",
+			status:  http.StatusServiceUnavailable,
+			body:    `{"error":{"code":"subscription_sharing_usage_unavailable","message":"SECRET-VALUE"}}`,
+			code:    "subscription_sharing_usage_unavailable",
+			wantErr: ErrUnavailable,
+		},
+		{
+			name:    "should not blame the account for a wrong route",
+			status:  http.StatusForbidden,
+			body:    `{"error":{"code":"subscription_sharing_route_not_supported","message":"SECRET-VALUE"}}`,
+			code:    "subscription_sharing_route_not_supported",
+			wantErr: ErrRequestRejected,
+		},
+		{
+			name:    "should not blame the account for a missing scope",
+			status:  http.StatusForbidden,
+			body:    `{"error":{"code":"chatpass_v2_scope_not_authorized","message":"SECRET-VALUE"}}`,
+			code:    "chatpass_v2_scope_not_authorized",
+			wantErr: ErrRequestRejected,
+		},
+		{
+			name:    "should not blame the account for a broken permission",
+			status:  http.StatusForbidden,
+			body:    `{"error":{"code":"chatpass_v2_invalid_authorization_context","message":"SECRET-VALUE"}}`,
+			code:    "chatpass_v2_invalid_authorization_context",
+			wantErr: ErrRequestRejected,
 		},
 		{
 			name:    "should report any other answer as rejected",
@@ -450,4 +503,146 @@ func TestResponses_Stream_ShouldSendNothingWithoutAnAccount(t *testing.T) {
 
 	require.ErrorIs(t, err, ErrSignInRequired)
 	require.Empty(t, fake.requests())
+}
+
+func renewedCredentials(h *harness) credentials {
+	return credentials{
+		ClientID:  clientID001,
+		Subject:   subject001,
+		Identity:  h.fake.lastIDToken(),
+		Access:    "access_002",
+		Refresh:   "refresh_002",
+		Type:      "Bearer",
+		Scopes:    strings.Fields(fullScope),
+		ExpiresAt: fixedNow.Add(time.Hour),
+		SavedAt:   fixedNow,
+	}
+}
+
+func TestResponses_Stream_ShouldRenewARejectedTokenAndAskOnce(t *testing.T) {
+	for _, path := range []string{"/v1/models", "/v1/responses"} {
+		t.Run("should recover when the token is rejected at "+path, func(t *testing.T) {
+			fake := newFakeResponses(t)
+			fake.rejectedAt = path
+			fake.rejectedTokens = []string{accessToken001}
+			h, account := newSignedIn(t, newRegistration())
+
+			got, err := fake.clientOf(h).Stream(t.Context(), translationRequest(), ignoreDelta)
+
+			require.NoError(t, err)
+			require.Equal(t, Response{
+				Text:        "Hey there",
+				Model:       "Model A",
+				InputTokens: 42,
+			}, got)
+			calls := fake.calls()
+			require.Equal(t, []string{
+				"/v1/models Bearer access_002",
+				"/v1/responses Bearer access_002",
+			}, calls[len(calls)-2:])
+			require.Equal(t, path+" Bearer "+accessToken001, calls[len(calls)-3])
+			require.Len(t, h.fake.requests(), 2)
+			require.Equal(t, renewedCredentials(h), h.credentialsOf(account))
+			h.requireListed(account)
+		})
+	}
+}
+
+func TestResponses_Stream_ShouldAskForASignInOnceAccessIsRevoked(t *testing.T) {
+	fake := newFakeResponses(t)
+	fake.rejectedAt = "/v1/models"
+	fake.rejectedTokens = []string{accessToken001}
+	h, account := newSignedIn(t, newRegistration())
+	idToken := h.fake.lastIDToken()
+	h.fake.set(scenario{
+		refreshStatus: http.StatusBadRequest,
+		refreshError:  "invalid_grant",
+	})
+
+	_, err := fake.clientOf(h).Stream(t.Context(), translationRequest(), ignoreDelta)
+
+	require.ErrorIs(t, err, ErrSignInRequired)
+	require.NotContains(t, err.Error(), leakedToken)
+	require.Equal(t, []string{"/v1/models Bearer " + accessToken001}, fake.calls())
+	require.Equal(t, credentials{
+		ClientID: clientID001,
+		Subject:  subject001,
+		Identity: idToken,
+		SavedAt:  fixedNow,
+	}, h.credentialsOf(account))
+	h.requireListed(needingSignIn(account))
+}
+
+func TestResponses_Stream_ShouldAskForASignInWhenANewTokenIsRejectedToo(t *testing.T) {
+	fake := newFakeResponses(t)
+	fake.rejectedAt = "/v1/models"
+	fake.rejectedTokens = []string{accessToken001, "access_002"}
+	h, account := newSignedIn(t, newRegistration())
+
+	_, err := fake.clientOf(h).Stream(t.Context(), translationRequest(), ignoreDelta)
+
+	require.ErrorIs(t, err, ErrSignInRequired)
+	require.NotContains(t, err.Error(), leakedToken)
+	require.Equal(t, []string{
+		"/v1/models Bearer " + accessToken001,
+		"/v1/models Bearer access_002",
+	}, fake.calls())
+	require.Equal(t, renewedCredentials(h), h.credentialsOf(account))
+	h.requireListed(needingSignIn(account))
+}
+
+func TestResponses_Stream_ShouldReportARejectionItCouldNotSave(t *testing.T) {
+	fake := newFakeResponses(t)
+	fake.rejectedAt = "/v1/models"
+	fake.rejectedTokens = []string{accessToken001, "access_002"}
+	h, account := newSignedIn(t, newRegistration())
+	h.records.saveErr = errRecords
+
+	_, err := fake.clientOf(h).Stream(t.Context(), translationRequest(), ignoreDelta)
+
+	require.ErrorIs(t, err, ErrSignInRequired)
+	require.ErrorIs(t, err, errRecords)
+	require.Equal(t, renewedCredentials(h), h.credentialsOf(account))
+	h.requireListed(account)
+}
+
+func TestResponses_Stream_ShouldKeepTheAccountWhenTheRenewalFailsForNow(t *testing.T) {
+	fake := newFakeResponses(t)
+	fake.rejectedAt = "/v1/models"
+	fake.rejectedTokens = []string{accessToken001}
+	h, account := newSignedIn(t, newRegistration())
+	before := h.credentialsOf(account)
+	h.fake.set(scenario{refreshStatus: http.StatusServiceUnavailable})
+
+	_, err := fake.clientOf(h).Stream(t.Context(), translationRequest(), ignoreDelta)
+
+	require.ErrorIs(t, err, ErrUnavailable)
+	require.NotErrorIs(t, err, ErrSignInRequired)
+	require.Len(t, fake.requests(), 1)
+	require.Equal(t, before, h.credentialsOf(account))
+	h.requireListed(account)
+}
+
+func TestResponses_Stream_ShouldNotAskAgainAfterTextArrived(t *testing.T) {
+	fake := newFakeResponses(t)
+	fake.body = responseFile(t, "stream_invalid_user.sse")
+	h, account := newSignedIn(t, newRegistration())
+	var deltas []ResponseDelta
+
+	_, err := fake.clientOf(h).Stream(t.Context(), translationRequest(), func(d ResponseDelta) {
+		deltas = append(deltas, d)
+	})
+
+	require.ErrorIs(t, err, ErrInterrupted)
+	require.NotErrorIs(t, err, ErrSignInRequired)
+	require.NotContains(t, err.Error(), leakedToken)
+	require.Equal(t, []ResponseDelta{
+		{
+			Model: "Model A",
+			Text:  "Hey",
+		},
+	}, deltas)
+	require.Len(t, fake.requests(), 2)
+	require.Equal(t, renewedCredentials(h), h.credentialsOf(account))
+	h.requireListed(account)
 }

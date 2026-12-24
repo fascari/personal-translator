@@ -175,7 +175,44 @@ func (s *Session) ensureAccess(ctx context.Context) (tokenAccess, error) {
 		return tokenAccess{}, fmt.Errorf("getting an access token: %w", err)
 	}
 	defer leave()
+	return s.ensureAccessInTurn(ctx)
+}
 
+// renewAccess refreshes only while the rejected token is the one in use,
+// because another request may have replaced it already.
+func (s *Session) renewAccess(ctx context.Context, rejected tokenAccess) (tokenAccess, error) {
+	leave, err := s.enter(ctx)
+	if err != nil {
+		return tokenAccess{}, fmt.Errorf("renewing an access token: %w", err)
+	}
+	defer leave()
+
+	if s.held.credentials.Access == rejected.token {
+		s.held.credentials.ExpiresAt = time.Time{}
+	}
+	return s.ensureAccessInTurn(ctx)
+}
+
+// rejectAccess keeps the credentials, because no refresh said they are spent.
+func (s *Session) rejectAccess(ctx context.Context, rejected tokenAccess) error {
+	leave, err := s.enter(ctx)
+	if err != nil {
+		return fmt.Errorf("rejecting an access token: %w", err)
+	}
+	defer leave()
+
+	if s.held.credentials.Access != rejected.token {
+		return nil
+	}
+	ctx = context.WithoutCancel(ctx)
+	saved, err := s.accounts.account(ctx, s.held.accountID)
+	if err != nil {
+		return fmt.Errorf("rejecting an access token of account %s: %w", s.held.accountID, err)
+	}
+	return s.accounts.requireSignIn(ctx, saved)
+}
+
+func (s *Session) ensureAccessInTurn(ctx context.Context) (tokenAccess, error) {
 	saved, err := s.accounts.current(ctx)
 	if errors.Is(err, errNoAccount) {
 		return tokenAccess{}, fmt.Errorf("getting an access token: %w: %w", ErrSignInRequired, err)

@@ -175,6 +175,50 @@ func TestSession_Access_ShouldRefreshOnceForConcurrentCallers(t *testing.T) {
 	require.Len(t, h.fake.requests(), 2)
 }
 
+func TestSession_RenewAccess_ShouldRefreshOnceForCallersWithTheSameToken(t *testing.T) {
+	h, _ := newSignedIn(t, newRegistration())
+	rejected, err := h.session.ensureAccess(t.Context())
+	require.NoError(t, err)
+
+	for range 2 {
+		renewed, err := h.session.renewAccess(t.Context(), rejected)
+		require.NoError(t, err)
+		require.Equal(t, "access_002", renewed.token)
+	}
+
+	require.Len(t, h.fake.requests(), 2)
+}
+
+func TestSession_RenewAccess_ShouldUseTokensAnotherCopyRefreshed(t *testing.T) {
+	h, _ := newSignedIn(t, newRegistration())
+	rejected, err := h.session.ensureAccess(t.Context())
+	require.NoError(t, err)
+	h.now = fixedNow.Add(time.Minute)
+	other := h.newSession()
+	_, err = other.ensureAccess(t.Context())
+	require.NoError(t, err)
+	_, err = other.renewAccess(t.Context(), rejected)
+	require.NoError(t, err)
+
+	renewed, err := h.session.renewAccess(t.Context(), rejected)
+
+	require.NoError(t, err)
+	require.Equal(t, "access_002", renewed.token)
+	require.Len(t, h.fake.requests(), 2)
+}
+
+func TestSession_RejectAccess_ShouldLeaveANewerSignInAlone(t *testing.T) {
+	h, account := newSignedIn(t, newRegistration())
+	rejected, err := h.session.ensureAccess(t.Context())
+	require.NoError(t, err)
+	_, err = h.signIn()
+	require.NoError(t, err)
+
+	require.NoError(t, h.session.rejectAccess(t.Context(), rejected))
+
+	h.requireListed(account)
+}
+
 func TestSession_Access_ShouldAskForASignInAfterATerminalRefreshError(t *testing.T) {
 	for _, code := range []string{
 		"invalid_grant",

@@ -27,12 +27,6 @@ func TestResponses_Stream_ShouldStopWithoutAUsableModel(t *testing.T) {
 			wantErr: ErrUnreadableModels,
 		},
 		{
-			name:    "should ask for a sign-in when the token is refused",
-			status:  http.StatusUnauthorized,
-			body:    `{"detail":"SECRET-VALUE"}`,
-			wantErr: ErrSignInRequired,
-		},
-		{
 			name:    "should read the code of a structured error",
 			status:  http.StatusTooManyRequests,
 			body:    `{"error":{"code":"subscription_sharing_usage_limit_exceeded","message":"SECRET-VALUE"}}`,
