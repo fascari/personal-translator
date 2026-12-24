@@ -1,0 +1,16 @@
+package translate
+
+import "errors"
+
+var (
+	ErrNoText         = errors.New("there is no text to translate")
+	ErrNoResult       = errors.New("the model returned no text")
+	ErrSignInRequired = errors.New("the provider needs a sign-in")
+	ErrNotAllowed     = errors.New("the account may not use this provider")
+	ErrUsageLimit     = errors.New("the usage limit was reached")
+	ErrUnavailable    = errors.New("the provider is unavailable")
+	ErrRefused        = errors.New("the model refused to translate")
+	ErrIncomplete     = errors.New("the model stopped before the end")
+	ErrInterrupted    = errors.New("the connection dropped before the end")
+	ErrTimedOut       = errors.New("the provider took too long")
+)
