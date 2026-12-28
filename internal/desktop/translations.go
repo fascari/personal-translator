@@ -16,6 +16,8 @@ const (
 	failureNotEnabled     = "not_enabled"
 	failureNotAllowed     = "not_allowed"
 	failureUsageLimit     = "usage_limit"
+	failureNotRunning     = "not_running"
+	failureNoModel        = "no_model"
 	failureOther          = "other"
 )
 
@@ -37,6 +39,12 @@ type (
 	TranslationFailureDTO struct {
 		Kind    string `json:"kind"`
 		Message string `json:"message"`
+	}
+
+	explainedFailure struct {
+		cause   error
+		kind    string
+		message string
 	}
 
 	TranslationDeltaDTO struct {
@@ -110,11 +118,23 @@ func (s *TranslationsService) logFailure(failure TranslationFailureDTO, err erro
 }
 
 func translationFailure(err error) TranslationFailureDTO {
-	failures := []struct {
-		cause   error
-		kind    string
-		message string
-	}{
+	failures := translationFailures()
+	for _, f := range failures {
+		if errors.Is(err, f.cause) {
+			return TranslationFailureDTO{
+				Kind:    cmp.Or(f.kind, failureOther),
+				Message: f.message,
+			}
+		}
+	}
+	return TranslationFailureDTO{
+		Kind:    failureOther,
+		Message: "The translation could not be completed. Try again.",
+	}
+}
+
+func translationFailures() []explainedFailure {
+	return []explainedFailure{
 		{
 			cause:   translate.ErrNoText,
 			message: "There is no text to translate.",
@@ -122,6 +142,24 @@ func translationFailure(err error) TranslationFailureDTO {
 		{
 			cause:   translate.ErrNoResult,
 			message: "The model returned no text. Try again.",
+		},
+		{
+			cause:   translate.ErrNoProvider,
+			message: "Choose what translates your text first.",
+		},
+		{
+			cause:   translate.ErrNotRunning,
+			kind:    failureNotRunning,
+			message: "The provider is not running.",
+		},
+		{
+			cause:   translate.ErrNoModel,
+			kind:    failureNoModel,
+			message: "The provider has no model to translate with.",
+		},
+		{
+			cause:   translate.ErrTextRejected,
+			message: "The model could not take this text. It may be too long.",
 		},
 		{
 			cause:   translate.ErrSignInRequired,
@@ -163,17 +201,5 @@ func translationFailure(err error) TranslationFailureDTO {
 			cause:   translate.ErrTimedOut,
 			message: "The provider took too long to answer. Try again.",
 		},
-	}
-	for _, f := range failures {
-		if errors.Is(err, f.cause) {
-			return TranslationFailureDTO{
-				Kind:    cmp.Or(f.kind, failureOther),
-				Message: f.message,
-			}
-		}
-	}
-	return TranslationFailureDTO{
-		Kind:    failureOther,
-		Message: "The translation could not be completed. Try again.",
 	}
 }

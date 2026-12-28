@@ -3,7 +3,6 @@ package desktop
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/fascari/personal-translator/internal/connection"
 	"github.com/fascari/personal-translator/internal/keychain"
@@ -115,10 +114,7 @@ func (g chatGPTGenerator) Generate(ctx context.Context, p translate.Prompt, onDe
 }
 
 func chatGPTFailure(err error) error {
-	classes := []struct {
-		cause error
-		class error
-	}{
+	return classify(err, []failureClass{
 		{
 			cause: context.DeadlineExceeded,
 			class: translate.ErrTimedOut,
@@ -163,13 +159,7 @@ func chatGPTFailure(err error) error {
 			cause: openai.ErrInterrupted,
 			class: translate.ErrInterrupted,
 		},
-	}
-	for _, c := range classes {
-		if errors.Is(err, c.cause) {
-			return fmt.Errorf("%w: %w", c.class, err)
-		}
-	}
-	return err
+	})
 }
 
 func chatGPTRecord(c connection.Connection) openai.Record {

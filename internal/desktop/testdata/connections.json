@@ -4,6 +4,7 @@
     "provider": "chatgpt",
     "label": "ana@example.com",
     "status": "connected",
+    "active": true,
     "chatgpt": {
       "planUsage": "enabled",
       "welcomePending": true
@@ -14,6 +15,7 @@
     "provider": "chatgpt",
     "label": "bia@example.com",
     "status": "connected",
+    "active": true,
     "chatgpt": {
       "planUsage": "disabled",
       "welcomePending": false
@@ -24,9 +26,17 @@
     "provider": "chatgpt",
     "label": "caio@example.com",
     "status": "needs_sign_in",
+    "active": true,
     "chatgpt": {
       "planUsage": "enabled",
       "welcomePending": false
     }
+  },
+  {
+    "id": "ollama",
+    "provider": "ollama",
+    "label": "http://127.0.0.1:11434",
+    "status": "not_running",
+    "active": false
   }
 ]

@@ -1,0 +1,26 @@
+{
+  "model": "Model A",
+  "message": {
+    "role": "assistant",
+    "content": "RESULT "
+  },
+  "done": false
+}
+{
+  "model": "Model A",
+  "message": {
+    "role": "assistant",
+    "content": "TEXT"
+  },
+  "done": false
+}
+{
+  "model": "Model A",
+  "message": {
+    "role": "assistant",
+    "content": ""
+  },
+  "done": true,
+  "done_reason": "stop",
+  "prompt_eval_count": 42
+}

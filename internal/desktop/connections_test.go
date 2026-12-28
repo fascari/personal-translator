@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	_ "embed"
 	"encoding/json"
@@ -14,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/fascari/personal-translator/internal/openai"
+	"github.com/fascari/personal-translator/internal/settings"
 )
 
 var (
@@ -33,7 +35,59 @@ type (
 		acknowledged []string
 		cancelled    int
 	}
+
+	fakeOllama struct {
+		listed []ConnectionDTO
+		err    error
+	}
+
+	fakeChoice struct {
+		active  string
+		readErr error
+		saveErr error
+	}
+
+	serviceHarness struct {
+		service *ConnectionsService
+		choice  *fakeChoice
+		logs    *bytes.Buffer
+		changes int
+	}
 )
+
+func (f fakeOllama) List(context.Context) ([]ConnectionDTO, error) {
+	return f.listed, f.err
+}
+
+func (f fakeOllama) IsConnected(context.Context) (bool, error) {
+	return len(f.listed) > 0, f.err
+}
+
+func (f *fakeChoice) Preferences(ctx context.Context) (settings.Preferences, error) {
+	return settings.Preferences{ActiveProvider: f.active}, cmp.Or(ctx.Err(), f.readErr)
+}
+
+func (f *fakeChoice) SaveActiveProvider(ctx context.Context, provider string) error {
+	err := cmp.Or(ctx.Err(), f.saveErr)
+	if err == nil {
+		f.active = provider
+	}
+	return err
+}
+
+func (f *fakeChoice) ActivateIfNone(ctx context.Context, provider string) error {
+	if f.active != "" {
+		return f.saveErr
+	}
+	return f.SaveActiveProvider(ctx, provider)
+}
+
+func (f *fakeChoice) Deactivate(ctx context.Context, provider string) error {
+	if f.active != provider {
+		return f.saveErr
+	}
+	return f.SaveActiveProvider(ctx, "")
+}
 
 func (f *fakeChatGPT) SignIn(context.Context) (openai.Account, error) {
 	return f.signedIn, f.signInErr
@@ -62,20 +116,44 @@ func (f *fakeChatGPT) AcknowledgeWelcome(_ context.Context, connectionID string)
 }
 
 func newService(chatgpt *fakeChatGPT) (*ConnectionsService, *bytes.Buffer) {
-	return newServiceIn(chatgpt, true)
+	h := newServiceHarness(chatgpt, fakeOllama{}, true)
+	return h.service, h.logs
 }
 
 func newServiceIn(chatgpt *fakeChatGPT, development bool) (*ConnectionsService, *bytes.Buffer) {
-	logs := &bytes.Buffer{}
-	return NewConnectionsService(ConnectionsOptions{
+	h := newServiceHarness(chatgpt, fakeOllama{}, development)
+	return h.service, h.logs
+}
+
+func newServiceHarness(chatgpt *fakeChatGPT, local fakeOllama, development bool) *serviceHarness {
+	h := &serviceHarness{
+		choice: &fakeChoice{},
+		logs:   &bytes.Buffer{},
+	}
+	h.service = NewConnectionsService(ConnectionsOptions{
 		SignIn:   chatgpt,
 		Session:  chatgpt,
 		Accounts: chatgpt,
-		Logger:   slog.New(slog.NewTextHandler(logs, nil)),
+		Ollama:   local,
+		Choice:   h.choice,
+		Logger:   slog.New(slog.NewTextHandler(h.logs, nil)),
 		IsDevelopment: func() bool {
 			return development
 		},
-	}), logs
+		Changed: func() {
+			h.changes++
+		},
+	})
+	return h
+}
+
+func stoppedOllama() ConnectionDTO {
+	return ConnectionDTO{
+		ID:       "ollama",
+		Provider: "ollama",
+		Label:    "http://127.0.0.1:11434",
+		Status:   "not_running",
+	}
 }
 
 func accountsForGolden() []openai.Account {
@@ -104,9 +182,14 @@ func accountsForGolden() []openai.Account {
 }
 
 func TestConnectionsService_List_ShouldSendOnlyStatusToTheFrontend(t *testing.T) {
-	svc, _ := newService(&fakeChatGPT{accounts: accountsForGolden()})
+	h := newServiceHarness(
+		&fakeChatGPT{accounts: accountsForGolden()},
+		fakeOllama{listed: []ConnectionDTO{stoppedOllama()}},
+		true,
+	)
+	h.choice.active = "chatgpt"
 
-	got, err := svc.List(t.Context())
+	got, err := h.service.List(t.Context())
 	require.NoError(t, err)
 	encoded, err := json.Marshal(got)
 	require.NoError(t, err)
@@ -141,6 +224,7 @@ func TestConnectionsService_ConnectChatGPT_ShouldReturnTheConnectedAccount(t *te
 			Provider: "chatgpt",
 			Label:    "ana@example.com",
 			Status:   "connected",
+			Active:   true,
 			ChatGPT: &ChatGPTDTO{
 				PlanUsage:      "enabled",
 				WelcomePending: true,
@@ -164,6 +248,7 @@ func TestConnectionsService_EnableChatGPTPlanUsage_ShouldReturnTheAccountWithIts
 			Provider: "chatgpt",
 			Label:    "ana@example.com",
 			Status:   "connected",
+			Active:   true,
 			ChatGPT: &ChatGPTDTO{
 				PlanUsage:      "enabled",
 				WelcomePending: true,
@@ -346,4 +431,174 @@ func TestConnectionsService_ShouldLogAStorageErrorAndHideItFromTheUser(t *testin
 	require.Contains(t, listLog, "database is locked")
 	require.Contains(t, logs.String(), "database is locked")
 	require.Contains(t, logs.String(), "CONN001")
+}
+
+func TestConnectionsService_List_ShouldFailWhenAnyPartCannotBeRead(t *testing.T) {
+	cause := errors.New("database is locked")
+	tests := []struct {
+		name    string
+		ollama  fakeOllama
+		readErr error
+	}{
+		{
+			name:   "should fail without the Ollama connection",
+			ollama: fakeOllama{err: cause},
+		},
+		{
+			name:    "should fail without the active provider",
+			readErr: cause,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newServiceHarness(&fakeChatGPT{accounts: accountsForGolden()}, tt.ollama, true)
+			h.choice.readErr = tt.readErr
+
+			_, err := h.service.List(t.Context())
+
+			require.EqualError(t, err, "The connections could not be read.")
+			require.Contains(t, h.logs.String(), "database is locked")
+		})
+	}
+}
+
+func TestConnectionsService_Use_ShouldSwitchOnlyToAConnectedProvider(t *testing.T) {
+	tests := []struct {
+		name        string
+		provider    string
+		saveErr     error
+		wantErr     string
+		wantActive  string
+		wantChanges int
+	}{
+		{
+			name:        "should switch to a connected provider",
+			provider:    "ollama",
+			wantActive:  "ollama",
+			wantChanges: 1,
+		},
+		{
+			name:       "should refuse a provider that is not connected",
+			provider:   "chatgpt",
+			wantErr:    "Connect this provider before using it.",
+			wantActive: "previous",
+		},
+		{
+			name:       "should keep the last choice when the new one is not saved",
+			provider:   "ollama",
+			saveErr:    errors.New("database is locked"),
+			wantErr:    "The provider could not be changed. Try again.",
+			wantActive: "previous",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newServiceHarness(&fakeChatGPT{}, fakeOllama{listed: []ConnectionDTO{stoppedOllama()}}, true)
+			h.choice.active = "previous"
+			h.choice.saveErr = tt.saveErr
+
+			err := h.service.Use(t.Context(), tt.provider)
+
+			var message string
+			if err != nil {
+				message = err.Error()
+			}
+			require.Equal(t, tt.wantErr, message)
+			require.Equal(t, tt.wantActive, h.choice.active)
+			require.Equal(t, tt.wantChanges, h.changes)
+		})
+	}
+}
+
+func TestConnectionsService_ConnectChatGPT_ShouldNotReplaceTheActiveProvider(t *testing.T) {
+	h := newServiceHarness(&fakeChatGPT{signedIn: accountsForGolden()[0]}, fakeOllama{}, true)
+	h.choice.active = "ollama"
+
+	got, err := h.service.ConnectChatGPT(t.Context())
+
+	require.NoError(t, err)
+	require.NotNil(t, got.Connection)
+	require.False(t, got.Connection.Active)
+	require.Equal(t, "ollama", h.choice.active)
+	require.Equal(t, 1, h.changes)
+}
+
+func TestConnectionsService_ConnectChatGPT_ShouldKeepTheAccountWhenItCannotBeChosen(t *testing.T) {
+	h := newServiceHarness(&fakeChatGPT{signedIn: accountsForGolden()[0]}, fakeOllama{}, true)
+	h.choice.saveErr = errors.New("database is locked")
+
+	got, err := h.service.ConnectChatGPT(t.Context())
+
+	require.NoError(t, err)
+	require.NotNil(t, got.Connection)
+	require.False(t, got.Connection.Active)
+	require.Contains(t, h.logs.String(), "database is locked")
+}
+
+func TestConnectionsService_SignOutChatGPT_ShouldLeaveTheNextProviderToTheUser(t *testing.T) {
+	tests := []struct {
+		name       string
+		active     string
+		signOutErr error
+		want       string
+	}{
+		{
+			name:   "should clear the choice after a sign-out",
+			active: "chatgpt",
+		},
+		{
+			name:       "should clear the choice when the revocation was not confirmed",
+			active:     "chatgpt",
+			signOutErr: openai.ErrNotRevoked,
+		},
+		{
+			name:       "should keep the choice when the sign-out failed",
+			active:     "chatgpt",
+			signOutErr: errors.New("the keychain is locked"),
+			want:       "chatgpt",
+		},
+		{
+			name:   "should keep another provider active",
+			active: "ollama",
+			want:   "ollama",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newServiceHarness(&fakeChatGPT{signOutErr: tt.signOutErr}, fakeOllama{}, true)
+			h.choice.active = tt.active
+
+			_, _ = h.service.SignOutChatGPT(t.Context(), "CONN001")
+
+			require.Equal(t, tt.want, h.choice.active)
+		})
+	}
+}
+
+func TestConnectionsService_ShouldFinishTheChoiceAfterTheWindowStopsWaiting(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	h := newServiceHarness(&fakeChatGPT{signedIn: accountsForGolden()[0]}, fakeOllama{}, true)
+
+	got, err := h.service.ConnectChatGPT(ctx)
+	require.NoError(t, err)
+	require.NotNil(t, got.Connection)
+	require.True(t, got.Connection.Active)
+	require.Equal(t, "chatgpt", h.choice.active)
+
+	_, err = h.service.SignOutChatGPT(ctx, "CONN001")
+	require.NoError(t, err)
+	require.Empty(t, h.choice.active)
+}
+
+func TestConnectionsService_SignOutChatGPT_ShouldSayThatTheChoiceWasNotCleared(t *testing.T) {
+	h := newServiceHarness(&fakeChatGPT{}, fakeOllama{}, true)
+	h.choice.active = "chatgpt"
+	h.choice.saveErr = errors.New("database is locked")
+
+	_, err := h.service.SignOutChatGPT(t.Context(), "CONN001")
+
+	require.EqualError(t, err, "You are signed out, but ChatGPT is still selected. Choose what translates your text again.")
+	require.Contains(t, h.logs.String(), "database is locked")
+	require.Equal(t, 1, h.changes)
 }

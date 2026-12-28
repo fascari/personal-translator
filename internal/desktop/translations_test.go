@@ -12,7 +12,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -114,6 +113,14 @@ func (f fakeChatGPTServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	w.WriteHeader(f.status)
 	_, _ = w.Write(f.body)
+}
+
+func compactJSON(t *testing.T, document string) string {
+	t.Helper()
+
+	var compact bytes.Buffer
+	require.NoError(t, json.Compact(&compact, []byte(document)))
+	return compact.String()
 }
 
 func (s *recordingServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -246,6 +253,14 @@ func TestTranslationsService_Translate_ShouldWorkTheSameForEachProvider(t *testi
 			provider: "ChatGPT",
 		},
 		{
+			name: "should translate with Ollama",
+			generator: func(t *testing.T) translate.Generator {
+				t.Helper()
+				return ollamaGenerator{access: runningOllama(t)}
+			},
+			provider: "Ollama",
+		},
+		{
 			name: "should translate with a provider it knows nothing about",
 			generator: func(*testing.T) translate.Generator {
 				return fakeGenerator{
@@ -324,6 +339,8 @@ func TestTranslationsService_Translate_ShouldLeadADisconnectedAccountToASignIn(t
 	h := newTranslationHarness(stack.generator, true)
 	connections := NewConnectionsService(ConnectionsOptions{
 		Accounts: stack.accounts,
+		Ollama:   fakeOllama{},
+		Choice:   &fakeChoice{active: "chatgpt"},
 		Logger:   slog.New(slog.DiscardHandler),
 	})
 
@@ -343,6 +360,7 @@ func TestTranslationsService_Translate_ShouldLeadADisconnectedAccountToASignIn(t
 			Provider: "chatgpt",
 			Label:    "ana@example.com",
 			Status:   "needs_sign_in",
+			Active:   true,
 			ChatGPT:  &ChatGPTDTO{PlanUsage: "enabled"},
 		},
 	}, listed)
@@ -488,7 +506,7 @@ func TestTranslationsService_Translate_ShouldStopQuietlyWhenCancelled(t *testing
 	modelList := chatGPTRequest{path: "/v1/models"}
 	generation := chatGPTRequest{
 		path: "/v1/responses",
-		body: strings.TrimSpace(translationBody),
+		body: compactJSON(t, translationBody),
 	}
 	firstPiece := TranslationDeltaDTO{
 		RequestID: requestID001,
@@ -577,7 +595,7 @@ func TestTranslationsService_Translate_ShouldSendOneIdenticalRequestToRegenerate
 	modelList := chatGPTRequest{path: "/v1/models"}
 	generation := chatGPTRequest{
 		path: "/v1/responses",
-		body: strings.TrimSpace(translationBody),
+		body: compactJSON(t, translationBody),
 	}
 	require.Equal(t, []chatGPTRequest{modelList, generation, modelList, generation}, server.received())
 }
