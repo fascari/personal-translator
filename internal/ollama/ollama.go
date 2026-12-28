@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"time"
 )
 
@@ -67,7 +68,10 @@ func (c *Client) Models(ctx context.Context) ([]Model, error) {
 	var models []Model
 	for _, m := range document.Models {
 		if !m.isRemote() && m.canWrite() {
-			models = append(models, Model{Name: m.Name})
+			models = append(models, Model{
+				Name:      m.Name,
+				IsDefault: len(models) == 0,
+			})
 		}
 	}
 	return models, nil
@@ -85,6 +89,12 @@ func (c *Client) Stream(ctx context.Context, req ChatRequest, onDelta func(ChatD
 		return ChatResponse{}, fmt.Errorf("asking Ollama at %s: %w", c.host, ErrNoModel)
 	}
 	model := models[0]
+	requested := slices.IndexFunc(models, func(m Model) bool {
+		return m.Name == req.Model
+	})
+	if requested >= 0 {
+		model = models[requested]
+	}
 
 	body, err := c.openChat(ctx, model, req)
 	if err != nil {

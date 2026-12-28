@@ -15,6 +15,7 @@ const (
 
 type (
 	ChatRequest struct {
+		Model        string
 		Instructions string
 		Input        string
 	}

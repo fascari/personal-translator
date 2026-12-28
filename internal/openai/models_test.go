@@ -94,3 +94,95 @@ func TestResponses_Stream_ShouldPreferAnInexpensiveModel(t *testing.T) {
 		})
 	}
 }
+
+func TestResponses_Models_ShouldListWhatTheUserMayChoose(t *testing.T) {
+	fake := newFakeResponses(t)
+	fake.modelsBody = responseFile(t, "models_unnamed.json")
+
+	got, err := fake.client(t).Models(t.Context())
+
+	require.NoError(t, err)
+	require.Equal(t, []Model{
+		{
+			Slug: "gpt-6.3-astra",
+			Name: "GPT Astra",
+		},
+		{
+			Slug:      "gpt-6-luna",
+			Name:      "gpt-6-luna",
+			IsDefault: true,
+		},
+	}, got)
+	require.Len(t, fake.requests(), 1)
+}
+
+func TestResponses_Models_ShouldRenewARejectedToken(t *testing.T) {
+	fake := newFakeResponses(t)
+	fake.rejectedAt = "/v1/models"
+	fake.rejectedTokens = []string{accessToken001}
+	h, _ := newSignedIn(t, newRegistration())
+
+	got, err := fake.clientOf(h).Models(t.Context())
+
+	require.NoError(t, err)
+	require.Equal(t, []Model{
+		{
+			Slug:      "model-a",
+			Name:      "Model A",
+			IsDefault: true,
+		},
+		{
+			Slug: "model-b",
+			Name: "Model B",
+		},
+	}, got)
+	require.Equal(t, []string{
+		"/v1/models Bearer " + accessToken001,
+		"/v1/models Bearer access_002",
+	}, fake.calls())
+}
+
+func TestResponses_Stream_ShouldUseTheChosenModelWhileItIsListed(t *testing.T) {
+	tests := []struct {
+		name     string
+		model    string
+		wantSlug string
+		wantName string
+	}{
+		{
+			name:     "should use the chosen model",
+			model:    "model-b",
+			wantSlug: "model-b",
+			wantName: "Model B",
+		},
+		{
+			name:     "should return to the default when the model is hidden",
+			model:    "model-hidden",
+			wantSlug: "model-a",
+			wantName: "Model A",
+		},
+		{
+			name:     "should return to the default when the model is gone",
+			model:    "model-retired",
+			wantSlug: "model-a",
+			wantName: "Model A",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fake := newFakeResponses(t)
+			req := translationRequest()
+			req.Model = tt.model
+
+			got, err := fake.client(t).Stream(t.Context(), req, ignoreDelta)
+
+			require.NoError(t, err)
+			require.Equal(t, Response{
+				Text:        "Hey there",
+				Model:       tt.wantName,
+				InputTokens: 42,
+			}, got)
+			require.Contains(t, fake.requests()[1].body, `"model":"`+tt.wantSlug+`"`)
+		})
+	}
+}

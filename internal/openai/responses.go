@@ -16,6 +16,7 @@ import (
 
 const (
 	responseTimeout = 2 * time.Minute
+	modelsTimeout   = 15 * time.Second
 )
 
 type (
@@ -35,6 +36,7 @@ type (
 	}
 
 	ResponseRequest struct {
+		Model        string
 		Instructions string
 		Input        string
 	}
@@ -82,53 +84,48 @@ func (r *Responses) Stream(ctx context.Context, req ResponseRequest, onDelta fun
 	ctx, cancel := context.WithTimeout(ctx, r.timeout)
 	defer cancel()
 
-	access, err := r.session.ensureAccess(ctx)
-	if err != nil {
-		return Response{}, fmt.Errorf("asking ChatGPT: %w", err)
-	}
-	started := false
-	forward := func(d ResponseDelta) {
-		started = true
-		onDelta(d)
-	}
-	response, err := r.askWith(ctx, access, req, forward)
-	if !errors.Is(err, errTokenRejected) {
+	var interrupted error
+	return withAccess(ctx, r.session, func(ctx context.Context, token string) (Response, error) {
+		if interrupted != nil {
+			return Response{}, interrupted
+		}
+		response, err := r.ask(ctx, token, req, func(d ResponseDelta) {
+			interrupted = ErrInterrupted
+			onDelta(d)
+		})
+		if interrupted != nil && err != nil {
+			interrupted = fmt.Errorf("%w: %w", ErrInterrupted, err)
+		}
 		return response, err
-	}
-
-	renewed, renewErr := r.session.renewAccess(ctx, access)
-	if renewErr != nil {
-		return Response{}, errors.Join(renewErr, err)
-	}
-	if started {
-		return Response{}, fmt.Errorf("%w: %w", ErrInterrupted, err)
-	}
-	response, err = r.askWith(ctx, renewed, req, forward)
-	if errors.Is(err, errTokenRejected) {
-		return Response{}, errors.Join(
-			fmt.Errorf("%w: %w", ErrSignInRequired, err),
-			r.session.rejectAccess(ctx, renewed),
-		)
-	}
-	return response, err
+	})
 }
 
-func (r *Responses) askWith(ctx context.Context, access tokenAccess, req ResponseRequest, onDelta func(ResponseDelta)) (Response, error) {
-	ctx, release := access.bind(ctx)
-	defer release()
+func (r *Responses) Models(ctx context.Context) ([]Model, error) {
+	ctx, cancel := context.WithTimeout(ctx, modelsTimeout)
+	defer cancel()
 
-	response, err := r.ask(ctx, access.token, req, onDelta)
-	if err != nil && errors.Is(context.Cause(ctx), errSignedOut) {
-		return Response{}, fmt.Errorf("asking ChatGPT: %w: %w", ErrSignInRequired, errSignedOut)
+	listed, err := withAccess(ctx, r.session, r.models.list)
+	if err != nil {
+		return nil, err
 	}
-	return response, err
+	byDefault := inexpensive(listed)
+	models := make([]Model, 0, len(listed))
+	for _, m := range listed {
+		models = append(models, Model{
+			Slug:      m.Slug,
+			Name:      m.DisplayName,
+			IsDefault: m == byDefault,
+		})
+	}
+	return models, nil
 }
 
 func (r *Responses) ask(ctx context.Context, token string, req ResponseRequest, onDelta func(ResponseDelta)) (Response, error) {
-	model, err := r.models.defaultModel(ctx, token)
+	listed, err := r.models.list(ctx, token)
 	if err != nil {
 		return Response{}, fmt.Errorf("asking ChatGPT: %w", err)
 	}
+	model := chosen(listed, req.Model)
 
 	var head *http.Response
 	service := responses.NewResponseService(

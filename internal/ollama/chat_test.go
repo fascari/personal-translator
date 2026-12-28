@@ -231,3 +231,44 @@ func TestClient_Stream_ShouldTimeOut(t *testing.T) {
 
 	require.ErrorIs(t, err, context.DeadlineExceeded)
 }
+
+func TestClient_Stream_ShouldUseTheChosenModelWhileItIsLocal(t *testing.T) {
+	tests := []struct {
+		name  string
+		model string
+		want  string
+	}{
+		{
+			name:  "should use the chosen model",
+			model: "model-b:latest",
+			want:  "model-b:latest",
+		},
+		{
+			name:  "should return to the default when the model was removed",
+			model: "model-c:latest",
+			want:  "model-a:latest",
+		},
+		{
+			name:  "should never use a cloud model",
+			model: "cloud-a:cloud",
+			want:  "model-a:latest",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			server := newFakeServer()
+			req := chatRequest()
+			req.Model = tt.model
+
+			got, err := startClient(t, server).Stream(t.Context(), req, ignoreDelta)
+
+			require.NoError(t, err)
+			require.Equal(t, ChatResponse{
+				Text:         "RESULT TEXT",
+				Model:        tt.want,
+				PromptTokens: 42,
+			}, got)
+			require.Contains(t, server.requests()[1].body, `"model":"`+tt.want+`"`)
+		})
+	}
+}

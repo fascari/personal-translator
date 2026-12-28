@@ -18,7 +18,10 @@ func TestClient_Models_ShouldListOnlyLocalModelsThatWrite(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Equal(t, []Model{
-		{Name: "model-a:latest"},
+		{
+			Name:      "model-a:latest",
+			IsDefault: true,
+		},
 		{Name: "model-b:latest"},
 	}, models)
 }

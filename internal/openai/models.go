@@ -16,6 +16,12 @@ const (
 )
 
 type (
+	Model struct {
+		Slug      string
+		Name      string
+		IsDefault bool
+	}
+
 	listedModel struct {
 		Slug        string `json:"slug"`
 		DisplayName string `json:"display_name"`
@@ -28,15 +34,15 @@ type (
 	}
 )
 
-func (c modelCatalog) defaultModel(ctx context.Context, token string) (listedModel, error) {
+func (c modelCatalog) list(ctx context.Context, token string) ([]listedModel, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/models", nil)
 	if err != nil {
-		return listedModel{}, fmt.Errorf("listing models: %w", err)
+		return nil, fmt.Errorf("listing models: %w", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return listedModel{}, fmt.Errorf("listing models: %w: %w", ErrUnavailable, err)
+		return nil, fmt.Errorf("listing models: %w: %w", ErrUnavailable, err)
 	}
 	defer func() {
 		_ = resp.Body.Close()
@@ -44,29 +50,40 @@ func (c modelCatalog) defaultModel(ctx context.Context, token string) (listedMod
 
 	body, err := io.ReadAll(io.LimitReader(resp.Body, maxDocumentSize))
 	if err != nil {
-		return listedModel{}, fmt.Errorf("listing models: %w: %w", ErrUnavailable, err)
+		return nil, fmt.Errorf("listing models: %w: %w", ErrUnavailable, err)
 	}
 	failure := newResponseError(resp)
 	if resp.StatusCode != http.StatusOK {
 		failure.Code = errorCode(body)
-		return listedModel{}, fmt.Errorf("listing models: %w: %w", failure.class(), failure)
+		return nil, fmt.Errorf("listing models: %w: %w", failure.class(), failure)
 	}
 
 	var catalog struct {
 		Models []listedModel `json:"models"`
 	}
 	if json.Unmarshal(body, &catalog) != nil {
-		return listedModel{}, fmt.Errorf("listing models: %w: %w", ErrUnreadableModels, failure)
+		return nil, fmt.Errorf("listing models: %w: %w", ErrUnreadableModels, failure)
 	}
 	listed := slices.DeleteFunc(catalog.Models, func(m listedModel) bool {
 		return m.Visibility != visibilityListed
 	})
 	if len(listed) == 0 {
-		return listedModel{}, fmt.Errorf("listing models: %w: %w", ErrNoModel, failure)
+		return nil, fmt.Errorf("listing models: %w: %w", ErrNoModel, failure)
 	}
-	model := inexpensive(listed)
-	model.DisplayName = cmp.Or(model.DisplayName, model.Slug)
-	return model, nil
+	for i := range listed {
+		listed[i].DisplayName = cmp.Or(listed[i].DisplayName, listed[i].Slug)
+	}
+	return listed, nil
+}
+
+func chosen(listed []listedModel, slug string) listedModel {
+	i := slices.IndexFunc(listed, func(m listedModel) bool {
+		return m.Slug == slug
+	})
+	if i >= 0 {
+		return listed[i]
+	}
+	return inexpensive(listed)
 }
 
 func inexpensive(listed []listedModel) listedModel {

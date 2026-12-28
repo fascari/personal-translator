@@ -1,0 +1,18 @@
+{
+  "models": [
+    {
+      "slug": "gpt-6.3-astra",
+      "display_name": "GPT Astra",
+      "visibility": "list"
+    },
+    {
+      "slug": "gpt-6-hidden",
+      "display_name": "Hidden",
+      "visibility": "hide"
+    },
+    {
+      "slug": "gpt-6-luna",
+      "visibility": "list"
+    }
+  ]
+}

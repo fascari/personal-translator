@@ -8,7 +8,8 @@ const (
 
 type (
 	Model struct {
-		Name string
+		Name      string
+		IsDefault bool
 	}
 
 	listedModel struct {
