@@ -136,3 +136,31 @@ func TestActiveGenerator_ShouldNotAskForAChoiceWhenStorageFails(t *testing.T) {
 		},
 	}, got)
 }
+
+func TestActiveGenerator_ShouldAskForTheModelOfTheActiveConnection(t *testing.T) {
+	access := ollamaAt(t, "")
+	require.NoError(t, access.connections.Save(t.Context(), ollamaConnection()))
+	require.NoError(t, chatGPTRecords{store: access.connections}.Save(t.Context(), chatGPTAccount()))
+	require.NoError(t, access.connections.SaveModel(t.Context(), "CONN001", "model-a"))
+	require.NoError(t, access.connections.SaveModel(t.Context(), "CONN002", "model-b"))
+	var asked []string
+	generator := fakeGenerator{
+		pieces: []string{resultText},
+		models: &asked,
+	}
+	h := newTranslationHarness(activeGenerator{
+		preferences: access.preferences,
+		connections: access.connections,
+		generators: map[connection.Provider]translate.Generator{
+			"chatgpt": generator,
+			"ollama":  generator,
+		},
+	}, true)
+
+	for _, provider := range []string{"chatgpt", "ollama"} {
+		require.NoError(t, access.preferences.SaveActiveProvider(t.Context(), provider))
+		require.Nil(t, h.service.Translate(t.Context(), translationRequest()).Failure)
+	}
+
+	require.Equal(t, []string{"model-a", "model-b"}, asked)
+}

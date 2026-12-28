@@ -78,8 +78,9 @@ func newAppOptions(ctx context.Context, opts Options, openSettings func()) (appl
 		connections:    connections,
 		defaultAddress: opts.OllamaHost,
 	}
+	responses := openai.NewResponses(openai.ResponsesOptions{Session: session})
 	translations := NewTranslationsService(TranslationsOptions{
-		Translator: newTranslator(session, access),
+		Translator: newTranslator(responses, access),
 		Emit: func(delta TranslationDeltaDTO) {
 			application.Get().Event.Emit(translationDeltaEvent, delta)
 		},
@@ -103,6 +104,7 @@ func newAppOptions(ctx context.Context, opts Options, openSettings func()) (appl
 				Changed:       emitStateChanged,
 			})),
 			application.NewService(translations),
+			application.NewService(composeModels(opts.Logger, responses, access)),
 		}, newLocalServices(opts, access, openSettings)...),
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(opts.Assets),
@@ -121,16 +123,26 @@ func newAppOptions(ctx context.Context, opts Options, openSettings func()) (appl
 	}, nil
 }
 
-func newTranslator(session *openai.Session, access ollamaAccess) translate.Translator {
+func newTranslator(responses *openai.Responses, access ollamaAccess) translate.Translator {
 	return translate.New(activeGenerator{
 		preferences: access.preferences,
 		connections: access.connections,
 		generators: map[connection.Provider]translate.Generator{
-			connection.ProviderChatGPT: chatGPTGenerator{
-				responses: openai.NewResponses(openai.ResponsesOptions{Session: session}),
-			},
-			connection.ProviderOllama: ollamaGenerator{access: access},
+			connection.ProviderChatGPT: chatGPTGenerator{responses: responses},
+			connection.ProviderOllama:  ollamaGenerator{access: access},
 		},
+	})
+}
+
+func composeModels(logger *slog.Logger, responses *openai.Responses, access ollamaAccess) *ModelsService {
+	return NewModelsService(ModelsOptions{
+		Connections: access.connections,
+		Sources: map[connection.Provider]modelSource{
+			connection.ProviderChatGPT: chatGPTModels{responses: responses},
+			connection.ProviderOllama:  access,
+		},
+		Logger:        logger,
+		IsDevelopment: newDevelopmentCheck(),
 	})
 }
 

@@ -35,7 +35,7 @@ func (fakeOllamaServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/api/version":
 		_, _ = io.WriteString(w, `{"version":"0.14.1"}`)
 	case "/api/tags":
-		_, _ = io.WriteString(w, `{"models":[{"name":"Model A"}]}`)
+		_, _ = io.WriteString(w, `{"models":[{"name":"Model A"},{"name":"Model B"}]}`)
 	case "/api/chat":
 		_, _ = w.Write(ollamaStream)
 	default:

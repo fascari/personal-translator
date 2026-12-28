@@ -43,6 +43,7 @@ type (
 		provider string
 		pieces   []string
 		err      error
+		models   *[]string
 	}
 
 	fakeChatGPTServer struct {
@@ -72,6 +73,7 @@ type (
 
 	chatGPTStack struct {
 		generator chatGPTGenerator
+		responses *openai.Responses
 		accounts  *openai.Accounts
 		secrets   *keychaintest.Memory
 	}
@@ -88,7 +90,10 @@ type (
 	}
 )
 
-func (f fakeGenerator) Generate(_ context.Context, _ translate.Prompt, onDelta func(translate.Delta)) (translate.Result, error) {
+func (f fakeGenerator) Generate(_ context.Context, p translate.Prompt, onDelta func(translate.Delta)) (translate.Result, error) {
+	if f.models != nil {
+		*f.models = append(*f.models, p.Model)
+	}
 	var text string
 	for _, piece := range f.pieces {
 		text += piece
@@ -108,7 +113,7 @@ func (f fakeGenerator) Generate(_ context.Context, _ translate.Prompt, onDelta f
 
 func (f fakeChatGPTServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Path == "/v1/models" {
-		_, _ = io.WriteString(w, `{"models":[{"slug":"model-a","display_name":"Model A","visibility":"list"}]}`)
+		_, _ = io.WriteString(w, `{"models":[{"slug":"model-a","display_name":"Model A","visibility":"list"},{"slug":"model-b","display_name":"Model B","visibility":"list"}]}`)
 		return
 	}
 	w.WriteHeader(f.status)
@@ -208,23 +213,23 @@ func newChatGPTStack(t *testing.T, server http.Handler) chatGPTStack {
 	endpoint := httptest.NewTLSServer(server)
 	t.Cleanup(endpoint.Close)
 	accounts := openai.NewAccounts(records, chatGPTSecrets{Secrets: secrets})
+	responses := openai.NewResponses(openai.ResponsesOptions{
+		Session: openai.NewSession(openai.SessionOptions{
+			Accounts:   accounts,
+			Issuer:     endpoint.URL,
+			HTTPClient: endpoint.Client(),
+			Now: func() time.Time {
+				return savedAt
+			},
+		}),
+		BaseURL:    endpoint.URL + "/v1",
+		HTTPClient: endpoint.Client(),
+	})
 	return chatGPTStack{
-		accounts: accounts,
-		secrets:  secrets,
-		generator: chatGPTGenerator{
-			responses: openai.NewResponses(openai.ResponsesOptions{
-				Session: openai.NewSession(openai.SessionOptions{
-					Accounts:   accounts,
-					Issuer:     endpoint.URL,
-					HTTPClient: endpoint.Client(),
-					Now: func() time.Time {
-						return savedAt
-					},
-				}),
-				BaseURL:    endpoint.URL + "/v1",
-				HTTPClient: endpoint.Client(),
-			}),
-		},
+		accounts:  accounts,
+		secrets:   secrets,
+		responses: responses,
+		generator: chatGPTGenerator{responses: responses},
 	}
 }
 

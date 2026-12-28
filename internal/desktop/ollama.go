@@ -22,6 +22,7 @@ const (
 var (
 	_ translate.Generator = ollamaGenerator{}
 	_ ollamaConnections   = ollamaAccess{}
+	_ modelSource         = ollamaAccess{}
 )
 
 type (
@@ -69,12 +70,36 @@ func (a ollamaAccess) List(ctx context.Context) ([]ConnectionDTO, error) {
 	return []ConnectionDTO{newOllamaConnection(host, status)}, nil
 }
 
+func (a ollamaAccess) Models(ctx context.Context) (ModelsDTO, error) {
+	host, err := a.host(ctx)
+	if err != nil {
+		return ModelsDTO{}, err
+	}
+	listed, err := ollama.New(ollama.Options{Host: host}).Models(ctx)
+	if err != nil {
+		return ModelsDTO{}, err
+	}
+
+	models := ModelsDTO{Models: make([]ModelDTO, 0, len(listed))}
+	for _, m := range listed {
+		if m.IsDefault {
+			models.Selected = m.Name
+		}
+		models.Models = append(models.Models, ModelDTO{
+			ID:   m.Name,
+			Name: m.Name,
+		})
+	}
+	return models, nil
+}
+
 func (g ollamaGenerator) Generate(ctx context.Context, p translate.Prompt, onDelta func(translate.Delta)) (translate.Result, error) {
 	host, err := g.access.host(ctx)
 	if err != nil {
 		return translate.Result{}, ollamaFailure(err)
 	}
 	response, err := ollama.New(ollama.Options{Host: host}).Stream(ctx, ollama.ChatRequest{
+		Model:        p.Model,
 		Instructions: p.Instructions,
 		Input:        p.Input,
 	}, func(d ollama.ChatDelta) {

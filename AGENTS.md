@@ -32,10 +32,10 @@ Run `task check` before reporting any change as done. Inside `frontend/`, `pnpm 
 main.go             boots only: logger, composition, Wails run
 internal/desktop/   the composition and the services bound to the frontend
 internal/translate/ provider-agnostic translation: the versioned prompt, the built-in profile, failure classes
-internal/openai/    Sign in with ChatGPT: the flow, loopback callback, ID token checks, accounts, token refresh, sign-out. Responses streaming
+internal/openai/    Sign in with ChatGPT: the flow, loopback callback, ID token checks, accounts, token refresh, sign-out. Model list and Responses streaming
 internal/ollama/    Ollama over its native API: address rules, detection, local models, chat streaming
 internal/routing/   billing policy: which billing classes a request may use
-internal/connection/ provider-agnostic connections table
+internal/connection/ provider-agnostic connections table, with the model chosen for each
 internal/database/  app.db: WAL, 0600, embedded SQL migrations run by goose
 internal/settings/  key-value settings: the host ID, the local user's name, the Ollama address, the active provider
 internal/keychain/  macOS Keychain store, and keychaintest for an in-memory one

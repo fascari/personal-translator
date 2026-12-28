@@ -19,6 +19,7 @@ var (
 
 type (
 	Prompt struct {
+		Model        string
 		Instructions string
 		Input        string
 	}

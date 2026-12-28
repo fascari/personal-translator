@@ -44,5 +44,6 @@ func (g activeGenerator) Generate(ctx context.Context, p translate.Prompt, onDel
 	if err := g.policy.Check(routing.BillingClass(active.BillingClass)); err != nil {
 		return translate.Result{}, fmt.Errorf("using %s: %w", provider, err)
 	}
+	p.Model = active.Model
 	return generator.Generate(ctx, p, onDelta)
 }

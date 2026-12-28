@@ -88,7 +88,7 @@ func TestNewAppOptions_ShouldStartWithNoProviderChosen(t *testing.T) {
 	t.Cleanup(config.OnShutdown)
 	connections, ok := config.Services[0].Instance().(*ConnectionsService)
 	require.True(t, ok)
-	settings, ok := config.Services[3].Instance().(*SettingsService)
+	settings, ok := config.Services[4].Instance().(*SettingsService)
 	require.True(t, ok)
 
 	listed, err := connections.List(t.Context())
@@ -159,18 +159,40 @@ func TestNewAppOptions_ShouldTranslateWithOllamaOnceItIsConnected(t *testing.T) 
 	t.Cleanup(config.OnShutdown)
 	translations, ok := config.Services[1].Instance().(*TranslationsService)
 	require.True(t, ok)
-	local, ok := config.Services[2].Instance().(*OllamaService)
+	local, ok := config.Services[3].Instance().(*OllamaService)
 	require.True(t, ok)
 	changed := make(chan struct{}, 1)
 	t.Cleanup(app.Event.On("state:changed", func(*application.CustomEvent) {
 		changed <- struct{}{}
 	}))
 
+	models, ok := config.Services[2].Instance().(*ModelsService)
+	require.True(t, ok)
+
 	require.NoError(t, local.Connect(t.Context()))
+	require.NoError(t, models.Choose(t.Context(), "ollama", "Model B"))
+	listed, err := models.List(t.Context(), "ollama")
+	require.NoError(t, err)
+	require.Equal(t, ModelsDTO{
+		Models: []ModelDTO{
+			{
+				ID:   "Model A",
+				Name: "Model A",
+			},
+			{
+				ID:   "Model B",
+				Name: "Model B",
+			},
+		},
+		Selected: "Model B",
+	}, listed)
 	got := translations.Translate(t.Context(), translationRequest())
 
-	require.Nil(t, got.Failure)
-	require.Equal(t, "Ollama", got.Provider)
+	require.Equal(t, TranslationDTO{
+		Text:     resultText,
+		Provider: "Ollama",
+		Model:    "Model B",
+	}, got)
 	select {
 	case <-changed:
 	case <-time.After(5 * time.Second):

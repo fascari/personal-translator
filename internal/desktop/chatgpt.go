@@ -19,6 +19,7 @@ var (
 	_ openai.Secrets = chatGPTSecrets{}
 
 	_ translate.Generator = chatGPTGenerator{}
+	_ modelSource         = chatGPTModels{}
 )
 
 type (
@@ -34,6 +35,10 @@ type (
 
 	chatGPTGenerator struct {
 		responses chatGPTResponses
+	}
+
+	chatGPTModels struct {
+		responses *openai.Responses
 	}
 
 	chatGPTRecords struct {
@@ -93,6 +98,7 @@ func (s chatGPTSecrets) Fetch(id string) ([]byte, error) {
 
 func (g chatGPTGenerator) Generate(ctx context.Context, p translate.Prompt, onDelta func(translate.Delta)) (translate.Result, error) {
 	response, err := g.responses.Stream(ctx, openai.ResponseRequest{
+		Model:        p.Model,
 		Instructions: p.Instructions,
 		Input:        p.Input,
 	}, func(d openai.ResponseDelta) {
@@ -111,6 +117,25 @@ func (g chatGPTGenerator) Generate(ctx context.Context, p translate.Prompt, onDe
 		Model:        response.Model,
 		PromptTokens: response.InputTokens,
 	}, nil
+}
+
+func (m chatGPTModels) Models(ctx context.Context) (ModelsDTO, error) {
+	listed, err := m.responses.Models(ctx)
+	if err != nil {
+		return ModelsDTO{}, err
+	}
+
+	models := ModelsDTO{Models: make([]ModelDTO, 0, len(listed))}
+	for _, model := range listed {
+		if model.IsDefault {
+			models.Selected = model.Slug
+		}
+		models.Models = append(models.Models, ModelDTO{
+			ID:   model.Slug,
+			Name: model.Name,
+		})
+	}
+	return models, nil
 }
 
 func chatGPTFailure(err error) error {
