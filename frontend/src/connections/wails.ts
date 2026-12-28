@@ -1,19 +1,26 @@
 import { Browser } from "@wailsio/runtime";
-import { ConnectionsService } from "../../bindings/github.com/fascari/personal-translator/internal/desktop";
+import {
+  ConnectionsService,
+  OllamaService,
+} from "../../bindings/github.com/fascari/personal-translator/internal/desktop";
 import type {
   ConnectionDTO,
   SignInResult,
 } from "../../bindings/github.com/fascari/personal-translator/internal/desktop";
+import { onStateChange } from "../stateChanges";
 import type { Connection, ConnectionsApi } from "./api";
 
 const usagePage = "https://chatgpt.com/settings/usage";
+
+const statuses = ["connected", "not_running"] as const;
 
 function toConnection(dto: ConnectionDTO): Connection {
   const connection: Connection = {
     id: dto.id,
     provider: dto.provider,
     label: dto.label,
-    status: dto.status === "connected" ? "connected" : "needs_sign_in",
+    status: statuses.find((known) => known === dto.status) ?? "needs_sign_in",
+    active: dto.active,
   };
   if (dto.chatgpt) {
     connection.chatgpt = {
@@ -64,4 +71,18 @@ export const wailsConnectionsApi: ConnectionsApi = {
   async openChatGPTUsage() {
     await Browser.OpenURL(usagePage);
   },
+
+  async connectOllama() {
+    await OllamaService.Connect();
+  },
+
+  async disconnectOllama() {
+    await OllamaService.Disconnect();
+  },
+
+  async activate(provider) {
+    await ConnectionsService.Use(provider);
+  },
+
+  onChange: onStateChange,
 };

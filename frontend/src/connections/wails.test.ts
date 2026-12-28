@@ -8,14 +8,19 @@ const service = vi.hoisted(() => ({
   CancelChatGPT: vi.fn(),
   SignOutChatGPT: vi.fn(),
   AcknowledgeChatGPTWelcome: vi.fn(),
+  Use: vi.fn(),
 }));
+
+const ollama = vi.hoisted(() => ({ Connect: vi.fn(), Disconnect: vi.fn() }));
+
+const events = vi.hoisted(() => ({ On: vi.fn() }));
 
 const browser = vi.hoisted(() => ({ OpenURL: vi.fn() }));
 
-vi.mock("@wailsio/runtime", () => ({ Browser: browser }));
+vi.mock("@wailsio/runtime", () => ({ Browser: browser, Events: events }));
 vi.mock(
   "../../bindings/github.com/fascari/personal-translator/internal/desktop",
-  () => ({ ConnectionsService: service }),
+  () => ({ ConnectionsService: service, OllamaService: ollama }),
 );
 
 const dto = {
@@ -23,6 +28,7 @@ const dto = {
   provider: "chatgpt",
   label: "ana@example.com",
   status: "connected",
+  active: true,
   chatgpt: { planUsage: "enabled", welcomePending: true },
 };
 
@@ -138,6 +144,41 @@ describe("wailsConnectionsApi", () => {
 
     expect(service.AcknowledgeChatGPTWelcome).toHaveBeenCalledExactlyOnceWith(
       "CONN001",
+    );
+  });
+
+  it("should keep the status of a stopped Ollama", async () => {
+    const stopped = {
+      id: "ollama",
+      provider: "ollama",
+      label: "http://127.0.0.1:11434",
+      status: "not_running",
+      active: false,
+    };
+    service.List.mockResolvedValue([stopped]);
+
+    await expect(wailsConnectionsApi.list()).resolves.toEqual([stopped]);
+  });
+
+  it("should connect, choose and disconnect Ollama in Go", async () => {
+    await wailsConnectionsApi.connectOllama();
+    await wailsConnectionsApi.activate("ollama");
+    await wailsConnectionsApi.disconnectOllama();
+
+    expect(ollama.Connect).toHaveBeenCalledOnce();
+    expect(service.Use).toHaveBeenCalledExactlyOnceWith("ollama");
+    expect(ollama.Disconnect).toHaveBeenCalledOnce();
+  });
+
+  it("should listen to changes made in any window", () => {
+    const stop = vi.fn();
+    const listener = vi.fn();
+    events.On.mockReturnValue(stop);
+
+    expect(wailsConnectionsApi.onChange(listener)).toBe(stop);
+    expect(events.On).toHaveBeenCalledExactlyOnceWith(
+      "state:changed",
+      listener,
     );
   });
 });

@@ -1,0 +1,49 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { savedSettings } from "../fakeApis";
+import { wailsSettingsApi } from "./wails";
+
+const service = vi.hoisted(() => ({
+  Load: vi.fn(),
+  SaveDisplayName: vi.fn(),
+  SaveOllamaAddress: vi.fn(),
+  Open: vi.fn(),
+}));
+
+vi.mock("@wailsio/runtime", () => ({ Events: { On: vi.fn() } }));
+vi.mock(
+  "../../bindings/github.com/fascari/personal-translator/internal/desktop",
+  () => ({ SettingsService: service }),
+);
+
+describe("wailsSettingsApi", () => {
+  beforeEach(() => {
+    vi.resetAllMocks();
+  });
+
+  it("should read and save each setting in Go", async () => {
+    const renamed = { ...savedSettings, displayName: "Bia" };
+    const moved = { ...savedSettings, ollamaIsLocal: false };
+    service.Load.mockResolvedValue(savedSettings);
+    service.SaveDisplayName.mockResolvedValue(renamed);
+    service.SaveOllamaAddress.mockResolvedValue(moved);
+
+    await expect(wailsSettingsApi.load()).resolves.toEqual(savedSettings);
+    await expect(wailsSettingsApi.saveDisplayName("Bia")).resolves.toEqual(
+      renamed,
+    );
+    await expect(
+      wailsSettingsApi.saveOllamaAddress("192.168.1.5"),
+    ).resolves.toEqual(moved);
+
+    expect(service.SaveDisplayName).toHaveBeenCalledExactlyOnceWith("Bia");
+    expect(service.SaveOllamaAddress).toHaveBeenCalledExactlyOnceWith(
+      "192.168.1.5",
+    );
+  });
+
+  it("should open the Settings window", async () => {
+    await wailsSettingsApi.open();
+
+    expect(service.Open).toHaveBeenCalledOnce();
+  });
+});

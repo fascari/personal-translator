@@ -15,6 +15,11 @@ export type SignOutState =
   | { kind: "unconfirmed" }
   | { kind: "failed"; message: string };
 
+export type ChangeState =
+  | { kind: "idle" }
+  | { kind: "running" }
+  | { kind: "failed"; message: string };
+
 export type ConnectionsState = ReturnType<typeof useConnections>;
 
 const idle: SignInState = { kind: "idle" };
@@ -36,6 +41,7 @@ export function useConnections(api: ConnectionsApi) {
   const [signOut, setSignOut] = useState<SignOutState>({ kind: "idle" });
   const [signIns, setSignIns] = useState(0);
   const [usagePage, setUsagePage] = useState<"idle" | "failed">("idle");
+  const [change, setChange] = useState<ChangeState>({ kind: "idle" });
   const [listAttempt, setListAttempt] = useState(0);
 
   useEffect(() => {
@@ -62,9 +68,31 @@ export function useConnections(api: ConnectionsApi) {
     setListAttempt((current) => current + 1);
   }, []);
 
+  useEffect(() => api.onChange(refreshListing), [api, refreshListing]);
+
+  // Go announces a change that worked, and the listener above lists again.
+  const runChange = useCallback(
+    async (start: () => Promise<void>) => {
+      setChange({ kind: "running" });
+      try {
+        await start();
+        setChange({ kind: "idle" });
+      } catch (error) {
+        const message = errorMessage(
+          error,
+          "The change could not be completed. Try again.",
+        );
+        setChange({ kind: "failed", message });
+        refreshListing();
+      }
+    },
+    [refreshListing],
+  );
+
   const runSignIn = useCallback(
     async (start: () => Promise<Connection | "cancelled">) => {
       setSignOut({ kind: "idle" });
+      setChange({ kind: "idle" });
       setSignIn({ kind: "waiting" });
       try {
         const outcome = await start();
@@ -154,11 +182,54 @@ export function useConnections(api: ConnectionsApi) {
     [api],
   );
 
+  const chatgpt = connections.find(({ provider }) => provider === "chatgpt");
+  const ollama = connections.find(({ provider }) => provider === "ollama");
+
+  const activate = useCallback(
+    (provider: string) => runChange(() => api.activate(provider)),
+    [api, runChange],
+  );
+
+  const connectOllama = useCallback(
+    () => runChange(() => api.connectOllama()),
+    [api, runChange],
+  );
+
+  const disconnectOllama = useCallback(
+    () => runChange(() => api.disconnectOllama()),
+    [api, runChange],
+  );
+
+  const chooseChatGPT = async () => {
+    if (chatgpt?.status === "connected") {
+      await activate("chatgpt");
+      return;
+    }
+    // Go selects the account unless the user chose another provider meanwhile.
+    await connectChatGPT();
+  };
+
+  const chooseOllama = async () => {
+    setSignIn(idle);
+    await runChange(async () => {
+      if (!ollama) {
+        await api.connectOllama();
+      }
+      await api.activate("ollama");
+    });
+  };
+
   return {
     connections,
-    chatgpt: connections.find(
-      (connection) => connection.provider === "chatgpt",
-    ),
+    active: connections.find(({ active }) => active),
+    chatgpt,
+    ollama,
+    change,
+    activate,
+    connectOllama,
+    disconnectOllama,
+    chooseChatGPT,
+    chooseOllama,
     listing,
     signIn,
     signIns,
