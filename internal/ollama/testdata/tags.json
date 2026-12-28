@@ -1,0 +1,29 @@
+{
+  "models": [
+    {
+      "name": "cloud-a:cloud",
+      "model": "cloud-a:cloud",
+      "remote_model": "cloud-a",
+      "remote_host": "https://ollama.com:443"
+    },
+    {
+      "name": "embed-a:latest",
+      "model": "embed-a:latest",
+      "capabilities": [
+        "embedding"
+      ]
+    },
+    {
+      "name": "model-a:latest",
+      "model": "model-a:latest",
+      "capabilities": [
+        "completion",
+        "vision"
+      ]
+    },
+    {
+      "name": "model-b:latest",
+      "model": "model-b:latest"
+    }
+  ]
+}

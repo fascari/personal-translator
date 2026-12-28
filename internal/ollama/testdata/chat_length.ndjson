@@ -1,0 +1,17 @@
+{
+  "model": "model-a:latest",
+  "message": {
+    "role": "assistant",
+    "content": "RESULT "
+  },
+  "done": false
+}
+{
+  "model": "model-a:latest",
+  "message": {
+    "role": "assistant",
+    "content": ""
+  },
+  "done": true,
+  "done_reason": "length"
+}

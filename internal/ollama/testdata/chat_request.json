@@ -1,0 +1,20 @@
+{
+  "model": "model-a:latest",
+  "messages": [
+    {
+      "role": "system",
+      "content": "INSTRUCTIONS"
+    },
+    {
+      "role": "user",
+      "content": "SOURCE TEXT"
+    }
+  ],
+  "stream": true,
+  "truncate": false,
+  "shift": false,
+  "keep_alive": "10m",
+  "options": {
+    "num_ctx": 8192
+  }
+}

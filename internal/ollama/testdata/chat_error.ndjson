@@ -1,0 +1,11 @@
+{
+  "model": "model-a:latest",
+  "message": {
+    "role": "assistant",
+    "content": "RESULT "
+  },
+  "done": false
+}
+{
+  "error": "SECRET-VALUE while running the model"
+}

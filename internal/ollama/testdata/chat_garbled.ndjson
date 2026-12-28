@@ -1,0 +1,9 @@
+{
+  "model": "model-a:latest",
+  "message": {
+    "role": "assistant",
+    "content": "RESULT "
+  },
+  "done": false
+}
+SECRET-VALUE

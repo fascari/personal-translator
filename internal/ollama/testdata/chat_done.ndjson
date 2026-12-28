@@ -1,0 +1,36 @@
+{
+  "model": "model-a:latest",
+  "message": {
+    "role": "assistant",
+    "content": "",
+    "thinking": "PRIVATE THOUGHT"
+  },
+  "done": false
+}
+{
+  "model": "model-a:latest",
+  "message": {
+    "role": "assistant",
+    "content": "RESULT "
+  },
+  "done": false
+}
+{
+  "model": "model-a:latest",
+  "message": {
+    "role": "assistant",
+    "content": "TEXT"
+  },
+  "done": false
+}
+{
+  "model": "model-a:latest",
+  "message": {
+    "role": "assistant",
+    "content": ""
+  },
+  "done": true,
+  "done_reason": "stop",
+  "prompt_eval_count": 42,
+  "eval_count": 2
+}

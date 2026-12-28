@@ -33,9 +33,11 @@ main.go             boots only: logger, composition, Wails run
 internal/desktop/   the composition and the services bound to the frontend
 internal/translate/ provider-agnostic translation: the versioned prompt, the built-in profile, failure classes
 internal/openai/    Sign in with ChatGPT: the flow, loopback callback, ID token checks, accounts, token refresh, sign-out. Responses streaming
+internal/ollama/    Ollama over its native API: address rules, detection, local models, chat streaming
+internal/routing/   billing policy: which billing classes a request may use
 internal/connection/ provider-agnostic connections table
 internal/database/  app.db: WAL, 0600, embedded SQL migrations run by goose
-internal/settings/  key-value settings, the host ID
+internal/settings/  key-value settings: the host ID, the local user's name, the Ollama address, the active provider
 internal/keychain/  macOS Keychain store, and keychaintest for an in-memory one
 frontend/           React, TypeScript and Tailwind
 build/              Wails build assets and Taskfiles for macOS
@@ -47,7 +49,7 @@ build/              Wails build assets and Taskfiles for macOS
 
 ## Go
 
-Follow the `go-*` skills and the project's `.golangci.yml`. Tests use testify `require`, multiline table rows and the `TestSubject_ShouldOutcome` naming from `go-testing`. Tests that use SQLite in `t.TempDir()` or a loopback fake server (`httptest`) run in the default suite, so `task check` covers migrations and the OAuth checks. Only the real Keychain and live providers go behind `//go:build integration`.
+Follow the `go-*` skills and the project's `.golangci.yml`. Tests use testify `require`, multiline table rows and the `TestSubject_ShouldOutcome` naming from `go-testing`. JSON in `testdata`, `.ndjson` included, is formatted with two spaces and one field per line. Only `.sse` keeps each `data:` on one line, because the protocol needs it. Tests that use SQLite in `t.TempDir()` or a loopback fake server (`httptest`) run in the default suite, so `task check` covers migrations and the OAuth checks. Only the real Keychain and live providers go behind `//go:build integration`.
 
 ## Frontend conventions
 
