@@ -15,7 +15,7 @@ export type TranslationState =
   | { kind: "empty" }
   | { kind: "streaming"; partial?: Translation; previous?: Done }
   | Done
-  | { kind: "failed"; failure: Failure; signIns: number };
+  | { kind: "failed"; failure: Failure; sessionChanges: number };
 
 export type CopyState = "idle" | "copied" | "failed";
 
@@ -51,27 +51,40 @@ function toFailure(error: unknown): Failure {
 
 const empty: TranslationState = { kind: "empty" };
 
-// A sign-in can fix what the account failed at, even while the request that
-// failed was still running.
-function isOutdated(state: TranslationState, signIns: number): boolean {
+// A sign-in or another provider can fix what the last one failed at,
+// even while the request that failed was still running.
+function isOutdated(state: TranslationState, sessionChanges: number): boolean {
   return (
     state.kind === "failed" &&
     state.failure.kind !== "other" &&
-    state.signIns !== signIns
+    state.sessionChanges !== sessionChanges
   );
+}
+
+type Session = string | null | undefined;
+
+/** Counts the changes from one known session to another. */
+function useSessionChanges(session: Session): number {
+  const [known, setKnown] = useState({ session, changes: 0 });
+  if (session !== undefined && session !== known.session) {
+    const isFirst = known.session === undefined;
+    setKnown({ session, changes: known.changes + (isFirst ? 0 : 1) });
+  }
+  return known.changes;
 }
 
 interface Options {
   onFailure?: (() => void) | undefined;
-  signIns: number;
+  session: Session;
 }
 
 export function useTranslation(
   api: TranslationApi,
-  { onFailure, signIns }: Options,
+  { onFailure, session }: Options,
 ) {
   const [latest, setState] = useState<TranslationState>(empty);
-  const state = isOutdated(latest, signIns) ? empty : latest;
+  const sessionChanges = useSessionChanges(session);
+  const state = isOutdated(latest, sessionChanges) ? empty : latest;
   const [copyOutcome, setCopyOutcome] = useState<CopyOutcome | null>(null);
   const running = useRef<AbortController | null>(null);
 
@@ -94,6 +107,10 @@ export function useTranslation(
       }
       const request = new AbortController();
       running.current = request;
+      request.signal.addEventListener("abort", () => {
+        running.current = null;
+        setState(discardPartial);
+      });
       setState((current) =>
         current.kind === "done"
           ? { kind: "streaming", previous: current }
@@ -113,7 +130,7 @@ export function useTranslation(
         );
         outcome = { kind: "done", source, translation };
       } catch (error) {
-        outcome = { kind: "failed", failure: toFailure(error), signIns };
+        outcome = { kind: "failed", failure: toFailure(error), sessionChanges };
       }
       if (!request.signal.aborted) {
         running.current = null;
@@ -123,7 +140,7 @@ export function useTranslation(
         }
       }
     },
-    [api, onFailure, signIns],
+    [api, onFailure, sessionChanges],
   );
 
   const regenerate = useCallback(async () => {
@@ -134,9 +151,13 @@ export function useTranslation(
 
   const cancel = useCallback(() => {
     running.current?.abort();
-    running.current = null;
-    setState(discardPartial);
   }, []);
+
+  useEffect(() => {
+    if (session === null) {
+      cancel();
+    }
+  }, [session, cancel]);
 
   const copy = useCallback(async () => {
     if (state.kind !== "done") {

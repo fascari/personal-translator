@@ -4,16 +4,28 @@ import { ChatGPTRow } from "./ChatGPTRow";
 import { ChatGPTSignOutNotice } from "./ChatGPTSignOutNotice";
 import { ChatGPTWelcome } from "./ChatGPTWelcome";
 import { ContinueWithChatGPT } from "./ContinueWithChatGPT";
+import { OllamaRow } from "./OllamaRow";
 import type { ConnectionsState } from "./useConnections";
 
 const label = "Account and connections";
 const secondaryButton =
   "rounded-md bg-surface-muted px-4 py-2 text-sm font-medium outline-none data-[focus-visible]:ring-2 data-[focus-visible]:ring-accent data-[hovered]:opacity-80";
 
-export function ConnectionsMenu({ state }: { state: ConnectionsState }) {
+interface Props {
+  state: ConnectionsState;
+  /** The local user, shown by name and by its first letter. */
+  userName: string;
+  onOpenSettings: () => void;
+}
+
+export function ConnectionsMenu({ state, userName, onOpenSettings }: Props) {
   const {
-    connections,
     chatgpt,
+    ollama,
+    change,
+    activate,
+    connectOllama,
+    disconnectOllama,
     listing,
     signIn,
     signOut,
@@ -31,11 +43,10 @@ export function ConnectionsMenu({ state }: { state: ConnectionsState }) {
     if (document.activeElement === document.body) {
       dialog.current?.focus();
     }
-  }, [listing, signIn.kind, signOut.kind]);
+  }, [listing, signIn.kind, signOut.kind, change.kind]);
 
-  const welcome = connections.find(
-    (connection) => connection.chatgpt?.welcomePending === true,
-  );
+  const isWelcomeOpen =
+    chatgpt?.active === true && chatgpt.chatgpt?.welcomePending === true;
   const needsChatGPT =
     listing === "loaded" && chatgpt?.status !== "connected";
 
@@ -52,7 +63,7 @@ export function ConnectionsMenu({ state }: { state: ConnectionsState }) {
           aria-label={label}
           className="flex size-8 items-center justify-center rounded-full bg-surface-muted text-sm font-medium outline-none data-[focus-visible]:ring-2 data-[focus-visible]:ring-accent data-[hovered]:opacity-80"
         >
-          <span aria-hidden="true">●</span>
+          <span aria-hidden="true">{initial(userName)}</span>
         </Button>
         <Popover
           placement="bottom end"
@@ -63,16 +74,20 @@ export function ConnectionsMenu({ state }: { state: ConnectionsState }) {
             aria-label={label}
             className="flex flex-col gap-2 outline-none"
           >
-            <ul className="divide-y divide-border">
-              {connections.map((connection) => (
+            {userName !== "" && (
+              <p className="text-sm font-semibold">{userName}</p>
+            )}
+            {chatgpt && (
+              <ul>
                 <ChatGPTRow
-                  key={connection.id}
-                  connection={connection}
+                  connection={chatgpt}
                   isSigningOut={signOut.kind === "running"}
-                  onSignOut={() => void signOutChatGPT(connection.id)}
+                  isChanging={change.kind === "running"}
+                  onSignOut={() => void signOutChatGPT(chatgpt.id)}
+                  onUse={() => void activate("chatgpt")}
                 />
-              ))}
-            </ul>
+              </ul>
+            )}
             {listing === "failed" && (
               <div className="flex flex-col gap-2">
                 <p role="alert" className="text-sm text-content">
@@ -106,17 +121,47 @@ export function ConnectionsMenu({ state }: { state: ConnectionsState }) {
                 {signIn.message}
               </p>
             )}
+            {listing === "loaded" && (
+              <ul className="border-t border-border">
+                <OllamaRow
+                  connection={ollama}
+                  isChanging={change.kind === "running"}
+                  onConnect={() => void connectOllama()}
+                  onDisconnect={() => void disconnectOllama()}
+                  onUse={() => void activate("ollama")}
+                />
+              </ul>
+            )}
+            {change.kind === "failed" && (
+              <p role="alert" className="text-sm text-content">
+                {change.message}
+              </p>
+            )}
+            <Button
+              onPress={onOpenSettings}
+              className="flex items-center justify-between rounded-md px-2 py-1 text-sm outline-none data-[focus-visible]:ring-2 data-[focus-visible]:ring-accent data-[hovered]:bg-surface-muted"
+            >
+              Settings…
+              <kbd aria-hidden="true" className="font-sans text-xs opacity-70">
+                ⌘,
+              </kbd>
+            </Button>
           </Dialog>
         </Popover>
       </DialogTrigger>
       <ChatGPTWelcome
-        isOpen={welcome !== undefined}
+        isOpen={isWelcomeOpen}
         onDismiss={() => {
-          if (welcome) {
-            void acknowledgeWelcome(welcome.id);
+          if (chatgpt) {
+            void acknowledgeWelcome(chatgpt.id);
           }
         }}
       />
     </>
   );
+}
+
+function initial(name: string): string {
+  const [first] = name.trim();
+  return first?.toUpperCase() ?? "●";
 }

@@ -1,6 +1,6 @@
 import { Clipboard, Events } from "@wailsio/runtime";
 import { TranslationsService } from "../../bindings/github.com/fascari/personal-translator/internal/desktop";
-import { accountFailures, TranslationError } from "./api";
+import { providerFailures, TranslationError } from "./api";
 import type { FailureKind, Translation, TranslationApi } from "./api";
 
 const deltaEvent = "translation:delta";
@@ -10,7 +10,7 @@ interface DeltaDTO extends Translation {
 }
 
 function toFailureKind(kind: string): FailureKind {
-  return accountFailures.find((known) => known === kind) ?? "other";
+  return providerFailures.find((known) => known === kind) ?? "other";
 }
 
 let requests = 0;

@@ -95,6 +95,8 @@ describe("wailsTranslationApi", () => {
     { sent: "sign_in_required", kind: "sign_in_required" },
     { sent: "not_enabled", kind: "not_enabled" },
     { sent: "not_allowed", kind: "not_allowed" },
+    { sent: "not_running", kind: "not_running" },
+    { sent: "no_model", kind: "no_model" },
     { sent: "something_new", kind: "other" },
   ])("should reject a $sent failure as $kind", async ({ sent, kind }) => {
     service.Translate.mockReturnValue(

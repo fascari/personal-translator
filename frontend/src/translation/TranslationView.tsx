@@ -16,8 +16,8 @@ function isComposing(event: KeyboardEvent): boolean {
 
 interface TranslationViewProps {
   api: TranslationApi;
-  /** Completed sign-ins. A new one clears the last failure. */
-  signIns?: number;
+  /** The provider session in use: undefined while unknown, null when there is none. */
+  session?: string | null | undefined;
   onFailure?: () => void;
   /** Returns null for a failure that only needs its message. */
   renderFailure?: (failure: Failure) => ReactNode;
@@ -25,13 +25,13 @@ interface TranslationViewProps {
 
 export function TranslationView({
   api,
-  signIns = 0,
+  session,
   onFailure,
   renderFailure = () => null,
 }: TranslationViewProps) {
   const [source, setSource] = useState("");
   const { state, copyState, translate, regenerate, cancel, copy } =
-    useTranslation(api, { onFailure, signIns });
+    useTranslation(api, { onFailure, session });
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {

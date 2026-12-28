@@ -1,20 +1,21 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { App } from "./App";
 import type { Connection, ConnectionsApi } from "./connections/api";
+import {
+  ana,
+  fakeConnections,
+  fakeSettings,
+  inactive,
+  localOllama,
+  savedSettings,
+} from "./fakeApis";
 import { TranslationError } from "./translation/api";
 import type { FailureKind, TranslationApi } from "./translation/api";
 
-const connections: ConnectionsApi = {
-  list: vi.fn(() => Promise.resolve([])),
-  connectChatGPT: vi.fn(() => Promise.reject(new Error("not used"))),
-  enableChatGPTPlanUsage: vi.fn(() => Promise.reject(new Error("not used"))),
-  cancelChatGPT: vi.fn(() => Promise.resolve()),
-  signOutChatGPT: vi.fn(() => Promise.resolve("revoked" as const)),
-  acknowledgeChatGPTWelcome: vi.fn(() => Promise.resolve()),
-  openChatGPTUsage: vi.fn(() => Promise.resolve()),
-};
+const settings = fakeSettings();
+const connections = fakeConnections({ list: () => Promise.resolve([ana]) });
 
 const translation: TranslationApi = {
   translate: vi.fn(() => Promise.reject(new Error("not used"))),
@@ -23,7 +24,7 @@ const translation: TranslationApi = {
 
 describe("App", () => {
   it("should expose the source text box with an accessible name", () => {
-    render(<App connections={connections} translation={translation} />);
+    render(<App settings={settings} connections={connections} translation={translation} />);
 
     expect(
       screen.getByRole("textbox", { name: "Source text" }),
@@ -32,7 +33,7 @@ describe("App", () => {
 
   it("should reach the source text box from the keyboard and accept typing", async () => {
     const user = userEvent.setup();
-    render(<App connections={connections} translation={translation} />);
+    render(<App settings={settings} connections={connections} translation={translation} />);
 
     await user.tab();
     await user.tab();
@@ -48,7 +49,7 @@ describe("App", () => {
     const translate = vi.fn(() =>
       Promise.resolve({ text: "Hi", provider: "ChatGPT", model: "Model A" }),
     );
-    render(<App connections={connections} translation={{ ...translation, translate }} />);
+    render(<App settings={settings} connections={connections} translation={{ ...translation, translate }} />);
 
     await user.type(screen.getByRole("textbox", { name: "Source text" }), "oi");
     await user.click(screen.getByRole("button", { name: "Translate" }));
@@ -66,6 +67,7 @@ describe("App", () => {
     const translate = vi.fn(() => new Promise<never>(() => undefined));
     render(
       <App
+        settings={settings}
         connections={connections}
         translation={{ ...translation, translate }}
       />,
@@ -90,13 +92,6 @@ describe("App", () => {
   });
 });
 
-const ana: Connection = {
-  id: "CONN001",
-  provider: "chatgpt",
-  label: "ana@example.com",
-  status: "connected",
-  chatgpt: { planUsage: "enabled", welcomePending: false },
-};
 const disconnected: Connection = { ...ana, status: "needs_sign_in" };
 const planOff: Connection = {
   ...ana,
@@ -126,6 +121,7 @@ describe("App with a ChatGPT session", () => {
     const openUsage = vi.fn(() => Promise.resolve());
     render(
       <App
+        settings={settings}
         connections={{
           ...connections,
           list: () => Promise.resolve([ana]),
@@ -158,6 +154,7 @@ describe("App with a ChatGPT session", () => {
       .mockResolvedValue();
     render(
       <App
+        settings={settings}
         connections={{
           ...connections,
           list: () => Promise.resolve([ana]),
@@ -180,23 +177,6 @@ describe("App with a ChatGPT session", () => {
     });
   });
 
-  it("should ask for a first sign-in when no account was ever connected", async () => {
-    const user = userEvent.setup();
-    render(
-      <App
-        connections={connections}
-        translation={failing("sign_in_required")}
-      />,
-    );
-    await planBar();
-
-    await translate(user);
-
-    expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Sign in to ChatGPT to translate.",
-    );
-  });
-
   it("should offer to read the connections again from the keyboard", async () => {
     const user = userEvent.setup();
     const list = vi
@@ -204,9 +184,9 @@ describe("App with a ChatGPT session", () => {
       .mockRejectedValueOnce(new Error("locked"))
       .mockResolvedValue([disconnected]);
     render(
-      <App connections={{ ...connections, list }} translation={translation} />,
+      <App settings={settings} connections={{ ...connections, list }} translation={translation} />,
     );
-    const bar = await planBar();
+    const bar = await screen.findByRole("contentinfo", { name: "Connections" });
     expect(bar).toHaveTextContent("The connections could not be read.");
 
     within(bar).getByRole("button", { name: "Try again" }).focus();
@@ -218,7 +198,7 @@ describe("App with a ChatGPT session", () => {
   });
 
   it("should not take the focus when the first listing arrives", async () => {
-    render(<App connections={connections} translation={translation} />);
+    render(<App settings={settings} connections={connections} translation={translation} />);
 
     await planBar();
 
@@ -239,6 +219,7 @@ describe("App with a ChatGPT session", () => {
       .mockResolvedValue([disconnected]);
     render(
       <App
+        settings={settings}
         connections={{ ...connections, list }}
         translation={{
           ...translation,
@@ -267,6 +248,7 @@ describe("App with a ChatGPT session", () => {
     let fail: (reason: Error) => void = () => undefined;
     render(
       <App
+        settings={settings}
         connections={{
           ...connections,
           list: vi
@@ -309,6 +291,7 @@ describe("App with a ChatGPT session", () => {
       .mockResolvedValue([disconnected]);
     render(
       <App
+        settings={settings}
         connections={{
           ...connections,
           list,
@@ -347,6 +330,7 @@ describe("App with a ChatGPT session", () => {
     const enable = vi.fn(() => Promise.resolve(ana));
     render(
       <App
+        settings={settings}
         connections={{
           ...connections,
           list: () => Promise.resolve([planOff]),
@@ -379,6 +363,7 @@ describe("App with a ChatGPT session", () => {
     const openUsage = vi.fn(() => Promise.resolve());
     render(
       <App
+        settings={settings}
         connections={{
           ...connections,
           list: () => Promise.resolve([ana]),
@@ -410,6 +395,7 @@ describe("App with a ChatGPT session", () => {
     const user = userEvent.setup();
     render(
       <App
+        settings={settings}
         connections={{ ...connections, list: () => Promise.resolve([ana]) }}
         translation={failing("not_allowed")}
       />,
@@ -430,6 +416,7 @@ describe("App with a ChatGPT session", () => {
     const user = userEvent.setup();
     render(
       <App
+        settings={settings}
         connections={{ ...connections, list: () => Promise.resolve([ana]) }}
         translation={failing("other")}
       />,
@@ -447,8 +434,10 @@ describe("App with a ChatGPT session", () => {
     let finish: (outcome: "cancelled") => void = () => undefined;
     render(
       <App
+        settings={settings}
         connections={{
           ...connections,
+          list: () => Promise.resolve([disconnected]),
           connectChatGPT: () =>
             new Promise((resolve) => {
               finish = resolve;
@@ -462,7 +451,7 @@ describe("App with a ChatGPT session", () => {
       />,
     );
     const bar = await planBar();
-    expect(bar).toHaveTextContent("Use your ChatGPT plan to translate");
+    expect(bar).toHaveTextContent("ChatGPT needs you to sign in");
     within(bar).getByRole("button", { name: "Continue with ChatGPT" }).focus();
 
     await user.keyboard("{Enter}");
@@ -479,6 +468,7 @@ describe("App with a ChatGPT session", () => {
     const user = userEvent.setup();
     render(
       <App
+        settings={settings}
         connections={{
           ...connections,
           list: () => Promise.resolve([disconnected]),
@@ -497,5 +487,493 @@ describe("App with a ChatGPT session", () => {
     expect(await within(bar).findByRole("alert")).toHaveTextContent(
       "It took too long.",
     );
+  });
+});
+
+describe("App without a chosen provider", () => {
+  it("should offer both providers and start with ChatGPT from the keyboard", async () => {
+    const user = userEvent.setup();
+    const connect = vi.fn(() => Promise.resolve(ana));
+    const activate = vi.fn(() => Promise.resolve());
+    render(
+      <App
+        settings={settings}
+        connections={fakeConnections({ connectChatGPT: connect, activate })}
+        translation={translation}
+      />,
+    );
+    const choice = await screen.findByRole("region", {
+      name: "Choose what translates your text",
+    });
+    expect(
+      within(choice).getByRole("button", { name: "Use Ollama (local)" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("textbox", { name: "Source text" }),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("contentinfo")).not.toBeInTheDocument();
+
+    await user.tab();
+    await user.tab();
+    expect(
+      within(choice).getByRole("button", { name: "Continue with ChatGPT" }),
+    ).toHaveFocus();
+    await user.keyboard("{Enter}");
+
+    expect(
+      await screen.findByRole("textbox", { name: "Source text" }),
+    ).toHaveFocus();
+    expect(connect).toHaveBeenCalledOnce();
+    expect(activate).not.toHaveBeenCalled();
+  });
+
+  it("should start with Ollama and no account", async () => {
+    const user = userEvent.setup();
+    let listed: Connection[] = [];
+    const connectOllama = vi.fn(() => {
+      listed = [localOllama];
+      return Promise.resolve();
+    });
+    render(
+      <App
+        settings={settings}
+        connections={fakeConnections({
+          list: () => Promise.resolve(listed),
+          connectOllama,
+        })}
+        translation={translation}
+      />,
+    );
+
+    await screen.findByRole("button", { name: "Use Ollama (local)" });
+    await user.tab();
+    await user.tab();
+    await user.tab();
+    await user.keyboard("{Enter}");
+
+    expect(
+      await screen.findByRole("textbox", { name: "Source text" }),
+    ).toHaveFocus();
+    expect(connectOllama).toHaveBeenCalledOnce();
+  });
+
+  it("should say why Ollama could not be used and keep the choice", async () => {
+    const user = userEvent.setup();
+    render(
+      <App
+        settings={settings}
+        connections={fakeConnections({
+          connectOllama: () =>
+            Promise.reject(new Error("Ollama isn't running at this address.")),
+        })}
+        translation={translation}
+      />,
+    );
+
+    await user.click(
+      await screen.findByRole("button", { name: "Use Ollama (local)" }),
+    );
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Ollama isn't running at this address.",
+    );
+    expect(
+      screen.getByRole("button", { name: "Continue with ChatGPT" }),
+    ).toBeInTheDocument();
+  });
+
+  it("should use a provider that is still connected without connecting again", async () => {
+    const user = userEvent.setup();
+    const connect = vi.fn(() => Promise.resolve(ana));
+    const activate = vi.fn(() => Promise.resolve());
+    render(
+      <App
+        settings={settings}
+        connections={fakeConnections({
+          list: () => Promise.resolve([inactive(ana)]),
+          connectChatGPT: connect,
+          activate,
+        })}
+        translation={translation}
+      />,
+    );
+
+    await user.click(
+      await screen.findByRole("button", { name: "Continue with ChatGPT" }),
+    );
+
+    await waitFor(() => {
+      expect(activate).toHaveBeenCalledExactlyOnceWith("chatgpt");
+    });
+    expect(connect).not.toHaveBeenCalled();
+  });
+
+  it("should use an Ollama that is still connected without connecting again", async () => {
+    const user = userEvent.setup();
+    const connectOllama = vi.fn(() => Promise.resolve());
+    const activate = vi.fn(() => Promise.resolve());
+    render(
+      <App
+        settings={settings}
+        connections={fakeConnections({
+          list: () => Promise.resolve([inactive(localOllama)]),
+          connectOllama,
+          activate,
+        })}
+        translation={translation}
+      />,
+    );
+
+    await user.click(
+      await screen.findByRole("button", { name: "Use Ollama (local)" }),
+    );
+
+    await waitFor(() => {
+      expect(activate).toHaveBeenCalledExactlyOnceWith("ollama");
+    });
+    expect(connectOllama).not.toHaveBeenCalled();
+  });
+
+  it("should not let a late sign-in replace the provider chosen meanwhile", async () => {
+    const user = userEvent.setup();
+    let finish: (account: Connection) => void = () => undefined;
+    let listed: Connection[] = [];
+    const activate = vi.fn(() => Promise.resolve());
+    render(
+      <App
+        settings={settings}
+        connections={fakeConnections({
+          list: () => Promise.resolve(listed),
+          connectChatGPT: () =>
+            new Promise((resolve) => {
+              finish = resolve;
+            }),
+          connectOllama: () => {
+            listed = [localOllama];
+            return Promise.resolve();
+          },
+          activate,
+        })}
+        translation={translation}
+      />,
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Continue with ChatGPT" }),
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Account and connections" }),
+    );
+    await user.click(screen.getByRole("button", { name: "Connect Ollama" }));
+    await screen.findByRole("button", { name: "Disconnect Ollama" });
+
+    finish(inactive(ana));
+
+    expect(
+      await screen.findByRole("button", { name: "Use ChatGPT" }),
+    ).toBeInTheDocument();
+    expect(activate).not.toHaveBeenCalled();
+  });
+
+  it("should wait for the browser and let the user cancel", async () => {
+    const user = userEvent.setup();
+    let finish: (outcome: "cancelled") => void = () => undefined;
+    render(
+      <App
+        settings={settings}
+        connections={fakeConnections({
+          connectChatGPT: () =>
+            new Promise((resolve) => {
+              finish = resolve;
+            }),
+          cancelChatGPT: () => {
+            finish("cancelled");
+            return Promise.resolve();
+          },
+        })}
+        translation={translation}
+      />,
+    );
+    await user.click(
+      await screen.findByRole("button", { name: "Continue with ChatGPT" }),
+    );
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+
+    await user.keyboard("{Enter}");
+
+    expect(
+      await screen.findByRole("button", { name: "Continue with ChatGPT" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("heading", { name: "Choose what translates your text" }),
+    ).toHaveFocus();
+  });
+
+  it("should keep the text while another provider is chosen", async () => {
+    const user = userEvent.setup();
+    let listed = [ana];
+    let announce: () => void = () => undefined;
+    render(
+      <App
+        settings={settings}
+        connections={fakeConnections({
+          list: () => Promise.resolve(listed),
+          onChange: (listener) => {
+            announce = listener;
+            return () => undefined;
+          },
+        })}
+        translation={translation}
+      />,
+    );
+    await planBar();
+    await user.type(
+      screen.getByRole("textbox", { name: "Source text" }),
+      "oi",
+    );
+
+    listed = [];
+    act(() => {
+      announce();
+    });
+    await screen.findByRole("button", { name: "Use Ollama (local)" });
+    listed = [localOllama];
+    act(() => {
+      announce();
+    });
+
+    expect(
+      await screen.findByRole("textbox", { name: "Source text" }),
+    ).toHaveValue("oi");
+  });
+});
+
+describe("App with Ollama", () => {
+  it.each<{ kind: FailureKind; text: string }>([
+    { kind: "not_running", text: "Nothing answered at http://127.0.0.1:11434" },
+    { kind: "no_model", text: "ollama pull <model>" },
+  ])("should explain $kind and never mention ChatGPT", async ({ kind, text }) => {
+    const user = userEvent.setup();
+    render(
+      <App
+        settings={settings}
+        connections={fakeConnections({
+          list: () => Promise.resolve([localOllama]),
+        })}
+        translation={failing(kind)}
+      />,
+    );
+    await screen.findByRole("textbox", { name: "Source text" });
+    await waitFor(() => {
+      expect(screen.queryByRole("contentinfo")).not.toBeInTheDocument();
+    });
+
+    await translate(user);
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(text);
+    expect(document.body).not.toHaveTextContent(/chatgpt/i);
+  });
+
+  it("should not mention ChatGPT when the connections cannot be read again", async () => {
+    const user = userEvent.setup();
+    render(
+      <App
+        settings={settings}
+        connections={fakeConnections({
+          list: vi
+            .fn<ConnectionsApi["list"]>()
+            .mockResolvedValueOnce([localOllama])
+            .mockRejectedValue(new Error("locked")),
+        })}
+        translation={failing("not_running")}
+      />,
+    );
+    await translate(user);
+    await screen.findByRole("alert");
+
+    expect(document.body).not.toHaveTextContent(/chatgpt/i);
+    expect(screen.queryByRole("contentinfo")).not.toBeInTheDocument();
+  });
+
+  it("should clear the failure of the last provider after a switch", async () => {
+    const user = userEvent.setup();
+    let listed = [localOllama];
+    let announce: () => void = () => undefined;
+    render(
+      <App
+        settings={settings}
+        connections={fakeConnections({
+          list: () => Promise.resolve(listed),
+          onChange: (listener) => {
+            announce = listener;
+            return () => undefined;
+          },
+        })}
+        translation={failing("not_running")}
+      />,
+    );
+    await user.click(
+      screen.getByRole("button", { name: "Account and connections" }),
+    );
+    await screen.findByRole("button", { name: "Disconnect Ollama" });
+    await user.keyboard("{Escape}");
+    await translate(user);
+    await screen.findByRole("alert");
+
+    listed = [ana];
+    act(() => {
+      announce();
+    });
+
+    await planBar();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("should not bring an old failure back after switching twice", async () => {
+    const user = userEvent.setup();
+    let listed = [localOllama];
+    const api = fakeConnections({ list: () => Promise.resolve(listed) });
+    render(
+      <App
+        settings={settings}
+        connections={api}
+        translation={failing("not_running")}
+      />,
+    );
+    await translate(user);
+    await screen.findByText("Ollama isn't running");
+
+    listed = [ana];
+    await act(() => api.activate("chatgpt"));
+    await planBar();
+    listed = [localOllama];
+    await act(() => api.activate("ollama"));
+    await waitFor(() => {
+      expect(screen.queryByRole("contentinfo")).not.toBeInTheDocument();
+    });
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("should stop a translation when its provider is disconnected", async () => {
+    const user = userEvent.setup();
+    let listed = [localOllama];
+    let request: AbortSignal | undefined;
+    render(
+      <App
+        settings={settings}
+        connections={fakeConnections({
+          list: () => Promise.resolve(listed),
+          disconnectOllama: () => {
+            listed = [];
+            return Promise.resolve();
+          },
+        })}
+        translation={{
+          ...translation,
+          translate: (_text, _onDelta, signal) => {
+            request = signal;
+            return new Promise(() => undefined);
+          },
+        }}
+      />,
+    );
+    await translate(user);
+    await user.click(
+      screen.getByRole("button", { name: "Account and connections" }),
+    );
+    expect(request?.aborted).toBe(false);
+
+    await user.click(
+      await screen.findByRole("button", { name: "Disconnect Ollama" }),
+    );
+
+    await waitFor(() => {
+      expect(request?.aborted).toBe(true);
+    });
+  });
+});
+
+describe("App with a failure older than the first listing", () => {
+  it.each([
+    { name: "a switch to Ollama", next: localOllama },
+    { name: "a new sign-in", next: ana },
+  ])("should clear it after $name", async ({ next }) => {
+    const user = userEvent.setup();
+    let finishListing: (listed: Connection[]) => void = () => undefined;
+    let listed = [disconnected];
+    const first = new Promise<Connection[]>((resolve) => {
+      finishListing = resolve;
+    });
+    const list = vi
+      .fn<ConnectionsApi["list"]>()
+      .mockReturnValueOnce(first)
+      .mockReturnValueOnce(first)
+      .mockImplementation(() => Promise.resolve(listed));
+    const api = fakeConnections({ list });
+    render(
+      <App
+        settings={settings}
+        connections={api}
+        translation={failing("sign_in_required")}
+      />,
+    );
+    await translate(user);
+    await screen.findByRole("alert");
+    finishListing(listed);
+    const signIn = await within(await planBar()).findByRole("button", {
+      name: "Continue with ChatGPT",
+    });
+    expect(screen.getByRole("alert")).toBeInTheDocument();
+
+    listed = [next];
+    if (next === ana) {
+      await user.click(signIn);
+    }
+    await act(() => api.activate(next.provider));
+
+    await waitFor(() => {
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
+  });
+});
+
+describe("App and Settings", () => {
+  it("should show the saved name, follow its changes and open the window", async () => {
+    const user = userEvent.setup();
+    let announce: () => void = () => undefined;
+    let displayName = "Ana Souza";
+    const open = vi.fn(() => Promise.resolve());
+    render(
+      <App
+        settings={fakeSettings({
+          load: () => Promise.resolve({ ...savedSettings, displayName }),
+          open,
+          onChange: (listener) => {
+            announce = listener;
+            return () => undefined;
+          },
+        })}
+        connections={connections}
+        translation={translation}
+      />,
+    );
+    const trigger = screen.getByRole("button", {
+      name: "Account and connections",
+    });
+    await waitFor(() => {
+      expect(trigger).toHaveTextContent("A");
+    });
+
+    displayName = "Zeca";
+    act(() => {
+      announce();
+    });
+    await waitFor(() => {
+      expect(trigger).toHaveTextContent("Z");
+    });
+    await user.click(trigger);
+    await user.click(screen.getByRole("button", { name: "Settings…" }));
+
+    expect(open).toHaveBeenCalledOnce();
   });
 });

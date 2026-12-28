@@ -4,14 +4,16 @@ export interface Translation {
   model: string;
 }
 
-export const accountFailures = [
+export const providerFailures = [
   "sign_in_required",
   "not_enabled",
   "not_allowed",
   "usage_limit",
+  "not_running",
+  "no_model",
 ] as const;
 
-export type FailureKind = (typeof accountFailures)[number] | "other";
+export type FailureKind = (typeof providerFailures)[number] | "other";
 
 export interface Failure {
   kind: FailureKind;

@@ -30,7 +30,7 @@ export function ChatGPTPlanBar({ state }: { state: ConnectionsState }) {
   }
   return (
     <footer
-      aria-label="ChatGPT plan"
+      aria-label={listing === "failed" ? "Connections" : "ChatGPT plan"}
       className="flex flex-col gap-2 border-t border-border px-4 py-2 text-sm"
     >
       <Status state={state} action={action} />
@@ -87,11 +87,7 @@ function Status({ state, action }: StatusProps) {
   if (chatgpt?.status !== "connected") {
     return (
       <Row>
-        <span>
-          {chatgpt
-            ? "ChatGPT needs you to sign in"
-            : "Use your ChatGPT plan to translate"}
-        </span>
+        <span>ChatGPT needs you to sign in</span>
         <div className="shrink-0">
           <ContinueWithChatGPT
             ref={action}
