@@ -171,3 +171,30 @@ func TestStore_Delete_ShouldRemoveOnlyOneConnection(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, []Connection{connectedChatGPT(connectionID001, externalID001)}, list)
 }
+
+func TestStore_SaveModel_ShouldKeepTheModelOfOneConnection(t *testing.T) {
+	clock := createdAt
+	store := openStore(t, &clock)
+	require.NoError(t, store.Save(t.Context(), connectedOllama()))
+	require.NoError(t, store.Save(t.Context(), connectedChatGPT(connectionID001, externalID001)))
+
+	clock = createdAt.Add(time.Hour)
+	require.NoError(t, store.SaveModel(t.Context(), connectionID001, "model-b"))
+	require.NoError(t, store.Save(t.Context(), connectedChatGPT(connectionID001, externalID001)))
+
+	chosen := connectedChatGPT(connectionID001, externalID001)
+	chosen.Model = "model-b"
+	chosen.UpdatedAt = clock
+	list, err := store.List(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, []Connection{chosen, connectedOllama()}, list)
+}
+
+func TestStore_SaveModel_ShouldReturnNotFoundForUnknownID(t *testing.T) {
+	clock := createdAt
+	store := openStore(t, &clock)
+
+	err := store.SaveModel(t.Context(), "CONN404", "model-b")
+
+	require.ErrorIs(t, err, ErrNotFound)
+}

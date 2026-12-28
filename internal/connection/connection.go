@@ -29,6 +29,7 @@ type (
 		Label        string
 		Status       Status
 		Metadata     json.RawMessage
+		Model        string
 		CreatedAt    time.Time
 		UpdatedAt    time.Time
 	}

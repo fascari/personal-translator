@@ -11,7 +11,7 @@ import (
 
 const (
 	selectColumns = `
-	SELECT id, provider, external_id, billing_class, label, status, metadata, created_at, updated_at
+	SELECT id, provider, external_id, billing_class, label, status, metadata, model, created_at, updated_at
 	FROM connections`
 )
 
@@ -33,6 +33,7 @@ func NewStore(db *sql.DB, now func() time.Time) Store {
 	}
 }
 
+// Save leaves the model alone, because a sign-in or a token refresh saves a connection without knowing it.
 func (s Store) Save(ctx context.Context, c Connection) error {
 	now := s.now().UTC().Unix()
 	_, err := s.db.ExecContext(ctx, `
@@ -58,6 +59,21 @@ func (s Store) Save(ctx context.Context, c Connection) error {
 		now,
 	)
 	return err
+}
+
+func (s Store) SaveModel(ctx context.Context, id string, model string) error {
+	result, err := s.db.ExecContext(ctx, `UPDATE connections SET model = ?, updated_at = ? WHERE id = ?`, model, s.now().UTC().Unix(), id)
+	if err != nil {
+		return fmt.Errorf("saving the model of connection %s: %w", id, err)
+	}
+	updated, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("saving the model of connection %s: %w", id, err)
+	}
+	if updated == 0 {
+		return fmt.Errorf("saving the model of connection %s: %w", id, ErrNotFound)
+	}
+	return nil
 }
 
 func (s Store) Fetch(ctx context.Context, id string) (Connection, error) {
@@ -107,7 +123,7 @@ func scan(row scanner) (Connection, error) {
 		createdAt int64
 		updatedAt int64
 	)
-	err := row.Scan(&c.ID, &c.Provider, &c.ExternalID, &c.BillingClass, &c.Label, &c.Status, &metadata, &createdAt, &updatedAt)
+	err := row.Scan(&c.ID, &c.Provider, &c.ExternalID, &c.BillingClass, &c.Label, &c.Status, &metadata, &c.Model, &createdAt, &updatedAt)
 	if err != nil {
 		return Connection{}, err
 	}

@@ -80,7 +80,7 @@ func TestOpen_ShouldMigrateEmptyDatabase(t *testing.T) {
 	})
 
 	require.Equal(t, []string{"connections", "goose_db_version", "settings"}, tableNames(t, db))
-	require.Equal(t, 2, schemaVersion(t, db))
+	require.Equal(t, 3, schemaVersion(t, db))
 	require.Equal(t, "wal", pragma(t, db, "journal_mode"))
 }
 
@@ -139,7 +139,7 @@ func TestOpen_ShouldKeepDataWhenReopened(t *testing.T) {
 			name: "should keep it when the database is from before goose",
 			prepare: `
 				INSERT INTO settings (key, value) VALUES ('host_id', 'urn:uuid:keep');
-				DROP TABLE goose_db_version;
+				ALTER TABLE connections DROP COLUMN model; DROP TABLE goose_db_version;
 				PRAGMA user_version = 1;
 			`,
 		},
@@ -163,7 +163,7 @@ func TestOpen_ShouldKeepDataWhenReopened(t *testing.T) {
 			err = second.QueryRowContext(t.Context(), `SELECT value FROM settings WHERE key = 'host_id'`).Scan(&value)
 			require.NoError(t, err)
 			require.Equal(t, "urn:uuid:keep", value)
-			require.Equal(t, 2, schemaVersion(t, second))
+			require.Equal(t, 3, schemaVersion(t, second))
 		})
 	}
 }
@@ -183,7 +183,7 @@ func TestOpen_ShouldRefuseDatabaseFromNewerVersion(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, ErrNewerSchema{
 		Found: 99,
-		Known: 2,
+		Known: 3,
 	}, newer)
 }
 
@@ -285,7 +285,7 @@ func TestOpen_ShouldKeepASignedInAccountActiveAfterTheUpdate(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "app.db")
 			first, err := Open(t.Context(), path)
 			require.NoError(t, err)
-			_, err = first.ExecContext(t.Context(), `DELETE FROM goose_db_version WHERE version_id > 1; DELETE FROM settings;`+tt.prepare)
+			_, err = first.ExecContext(t.Context(), `ALTER TABLE connections DROP COLUMN model; DELETE FROM goose_db_version WHERE version_id > 1; DELETE FROM settings;`+tt.prepare)
 			require.NoError(t, err)
 			require.NoError(t, first.Close())
 
