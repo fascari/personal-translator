@@ -36,6 +36,7 @@ export function ConnectionsMenu({ state, userName, onOpenSettings }: Props) {
     acknowledgeWelcome,
   } = state;
 
+  const activeId = state.active?.id;
   const dialog = useRef<HTMLElement>(null);
   useEffect(() => {
     // A pressed button that leaves the menu takes the focus with it, and the
@@ -43,7 +44,7 @@ export function ConnectionsMenu({ state, userName, onOpenSettings }: Props) {
     if (document.activeElement === document.body) {
       dialog.current?.focus();
     }
-  }, [listing, signIn.kind, signOut.kind, change.kind]);
+  }, [listing, signIn.kind, signOut.kind, change.kind, activeId]);
 
   const isWelcomeOpen =
     chatgpt?.active === true && chatgpt.chatgpt?.welcomePending === true;

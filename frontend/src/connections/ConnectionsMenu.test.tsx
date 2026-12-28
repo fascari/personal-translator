@@ -100,6 +100,42 @@ describe("ConnectionsMenu", () => {
     });
   });
 
+  it("should close on Escape after another provider is chosen", async () => {
+    const user = userEvent.setup();
+    let listed = [ana, inactive(localOllama)];
+    let finish: () => void = () => undefined;
+    const api = fakeConnections({
+      list: vi
+        .fn(
+          () =>
+            new Promise<typeof listed>((resolve) => {
+              finish = () => {
+                resolve(listed);
+              };
+            }),
+        )
+        .mockResolvedValueOnce(listed)
+        .mockResolvedValueOnce(listed),
+    });
+    render(<Menu api={api} />);
+    const menu = await openMenu(user);
+    await user.click(
+      await within(menu).findByRole("button", { name: "Use Ollama" }),
+    );
+    listed = [inactive(ana), localOllama];
+    await act(() => {
+      finish();
+      return Promise.resolve();
+    });
+    await within(menu).findByRole("button", { name: "Use ChatGPT" });
+
+    await user.keyboard("{Escape}");
+
+    await waitFor(() => {
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    });
+  });
+
   it("should show the account email and plan usage state of a connection", async () => {
     const user = userEvent.setup();
     render(
