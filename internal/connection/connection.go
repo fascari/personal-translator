@@ -7,8 +7,10 @@ import (
 
 const (
 	ProviderChatGPT Provider = "chatgpt"
+	ProviderOllama  Provider = "ollama"
 
 	BillingSubscription BillingClass = "subscription"
+	BillingLocal        BillingClass = "local"
 
 	StatusConnected   Status = "connected"
 	StatusNeedsSignIn Status = "needs_sign_in"

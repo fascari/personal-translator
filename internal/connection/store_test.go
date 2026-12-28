@@ -49,6 +49,20 @@ func connectedChatGPT(id string, externalID string) Connection {
 	}
 }
 
+func connectedOllama() Connection {
+	return Connection{
+		ID:           "ollama",
+		Provider:     "ollama",
+		ExternalID:   "ollama",
+		BillingClass: "local",
+		Label:        "Ollama",
+		Status:       "connected",
+		Metadata:     []byte(`{}`),
+		CreatedAt:    createdAt,
+		UpdatedAt:    createdAt,
+	}
+}
+
 func TestStore_Save_ShouldUpdateTheSameConnectionInPlace(t *testing.T) {
 	clock := createdAt
 	store := openStore(t, &clock)
@@ -119,4 +133,41 @@ func TestStore_List_ShouldReturnTheOldestConnectionFirst(t *testing.T) {
 
 	require.NoError(t, err)
 	require.Equal(t, []Connection{older, newer}, list)
+}
+
+func TestStore_FetchByProvider_ShouldReturnTheOldestConnectionOfAProvider(t *testing.T) {
+	clock := createdAt
+	store := openStore(t, &clock)
+	require.NoError(t, store.Save(t.Context(), connectedOllama()))
+	require.NoError(t, store.Save(t.Context(), connectedChatGPT(connectionID001, externalID001)))
+	clock = createdAt.Add(time.Hour)
+	require.NoError(t, store.Save(t.Context(), connectedChatGPT(connectionID002, externalID002)))
+
+	got, err := store.FetchByProvider(t.Context(), "chatgpt")
+
+	require.NoError(t, err)
+	require.Equal(t, connectedChatGPT(connectionID001, externalID001), got)
+}
+
+func TestStore_FetchByProvider_ShouldReturnNotFoundForAnUnusedProvider(t *testing.T) {
+	clock := createdAt
+	store := openStore(t, &clock)
+	require.NoError(t, store.Save(t.Context(), connectedOllama()))
+
+	_, err := store.FetchByProvider(t.Context(), "chatgpt")
+
+	require.ErrorIs(t, err, ErrNotFound)
+}
+
+func TestStore_Delete_ShouldRemoveOnlyOneConnection(t *testing.T) {
+	clock := createdAt
+	store := openStore(t, &clock)
+	require.NoError(t, store.Save(t.Context(), connectedOllama()))
+	require.NoError(t, store.Save(t.Context(), connectedChatGPT(connectionID001, externalID001)))
+
+	require.NoError(t, store.Delete(t.Context(), "ollama"))
+
+	list, err := store.List(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, []Connection{connectedChatGPT(connectionID001, externalID001)}, list)
 }

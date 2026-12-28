@@ -3,6 +3,7 @@ package settings
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"uuid"
 )
 
@@ -34,4 +35,65 @@ func (s Store) EnsureHostID(ctx context.Context) (string, error) {
 	var id string
 	err = s.db.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, hostIDKey).Scan(&id)
 	return id, err
+}
+
+func (s Store) Preferences(ctx context.Context) (preferences Preferences, err error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT key, value FROM settings`)
+	if err != nil {
+		return Preferences{}, err
+	}
+	defer func() {
+		err = errors.Join(err, rows.Close())
+	}()
+
+	values := map[string]string{}
+	for rows.Next() {
+		var key, value string
+		if err := rows.Scan(&key, &value); err != nil {
+			return Preferences{}, err
+		}
+		values[key] = value
+	}
+	return Preferences{
+		DisplayName:    values[displayNameKey],
+		OllamaAddress:  values[ollamaAddressKey],
+		ActiveProvider: values[activeProviderKey],
+	}, rows.Err()
+}
+
+func (s Store) SaveDisplayName(ctx context.Context, name string) error {
+	return s.save(ctx, displayNameKey, name)
+}
+
+func (s Store) SaveOllamaAddress(ctx context.Context, address string) error {
+	return s.save(ctx, ollamaAddressKey, address)
+}
+
+func (s Store) SaveActiveProvider(ctx context.Context, provider string) error {
+	return s.save(ctx, activeProviderKey, provider)
+}
+
+func (s Store) ActivateIfNone(ctx context.Context, provider string) error {
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO settings (key, value) VALUES (?, ?)
+		ON CONFLICT (key) DO UPDATE SET value = excluded.value WHERE value = ''`,
+		activeProviderKey,
+		provider,
+	)
+	return err
+}
+
+func (s Store) Deactivate(ctx context.Context, provider string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE settings SET value = '' WHERE key = ? AND value = ?`, activeProviderKey, provider)
+	return err
+}
+
+func (s Store) save(ctx context.Context, key string, value string) error {
+	_, err := s.db.ExecContext(ctx, `
+		INSERT INTO settings (key, value) VALUES (?, ?)
+		ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+		key,
+		value,
+	)
+	return err
 }

@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"time"
 )
 
@@ -65,6 +66,19 @@ func (s Store) Fetch(ctx context.Context, id string) (Connection, error) {
 		return Connection{}, ErrNotFound
 	}
 	return c, err
+}
+
+func (s Store) FetchByProvider(ctx context.Context, provider Provider) (Connection, error) {
+	c, err := scan(s.db.QueryRowContext(ctx, selectColumns+` WHERE provider = ? ORDER BY created_at, id LIMIT 1`, provider))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Connection{}, fmt.Errorf("fetching the connection of %s: %w", provider, ErrNotFound)
+	}
+	return c, err
+}
+
+func (s Store) Delete(ctx context.Context, id string) error {
+	_, err := s.db.ExecContext(ctx, `DELETE FROM connections WHERE id = ?`, id)
+	return err
 }
 
 func (s Store) List(ctx context.Context) (connections []Connection, err error) {

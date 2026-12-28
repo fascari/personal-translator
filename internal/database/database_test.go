@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -41,6 +42,25 @@ func schemaVersion(t *testing.T, db *sql.DB) int {
 	return version
 }
 
+func settingValues(t *testing.T, db *sql.DB, key string) []string {
+	t.Helper()
+
+	rows, err := db.QueryContext(t.Context(), `SELECT value FROM settings WHERE key = ?`, key)
+	require.NoError(t, err)
+	defer func() {
+		require.NoError(t, rows.Close())
+	}()
+
+	var values []string
+	for rows.Next() {
+		var value string
+		require.NoError(t, rows.Scan(&value))
+		values = append(values, value)
+	}
+	require.NoError(t, rows.Err())
+	return values
+}
+
 func pragma(t *testing.T, db *sql.DB, name string) string {
 	t.Helper()
 
@@ -60,7 +80,7 @@ func TestOpen_ShouldMigrateEmptyDatabase(t *testing.T) {
 	})
 
 	require.Equal(t, []string{"connections", "goose_db_version", "settings"}, tableNames(t, db))
-	require.Equal(t, 1, schemaVersion(t, db))
+	require.Equal(t, 2, schemaVersion(t, db))
 	require.Equal(t, "wal", pragma(t, db, "journal_mode"))
 }
 
@@ -143,7 +163,7 @@ func TestOpen_ShouldKeepDataWhenReopened(t *testing.T) {
 			err = second.QueryRowContext(t.Context(), `SELECT value FROM settings WHERE key = 'host_id'`).Scan(&value)
 			require.NoError(t, err)
 			require.Equal(t, "urn:uuid:keep", value)
-			require.Equal(t, 1, schemaVersion(t, second))
+			require.Equal(t, 2, schemaVersion(t, second))
 		})
 	}
 }
@@ -163,7 +183,7 @@ func TestOpen_ShouldRefuseDatabaseFromNewerVersion(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, ErrNewerSchema{
 		Found: 99,
-		Known: 1,
+		Known: 2,
 	}, newer)
 }
 
@@ -229,5 +249,53 @@ func TestOpen_ShouldMigrateOnceWhenOpenedTogether(t *testing.T) {
 		wg.Wait()
 
 		require.NoError(t, errors.Join(errs...))
+	}
+}
+
+func TestOpen_ShouldKeepASignedInAccountActiveAfterTheUpdate(t *testing.T) {
+	const account = `INSERT INTO connections
+		(id, provider, external_id, billing_class, label, status, metadata, created_at, updated_at)
+		VALUES ('CONN001', 'chatgpt', 'oaiapp_001|user_001', 'subscription', 'ana@example.com', '%s', '%s', 1, 1);`
+
+	tests := []struct {
+		name    string
+		prepare string
+		want    []string
+	}{
+		{
+			name:    "should activate a connected account",
+			prepare: fmt.Sprintf(account, "connected", `{"client_id":"oaiapp_001"}`),
+			want:    []string{"chatgpt"},
+		},
+		{
+			name:    "should activate an account whose session ended",
+			prepare: fmt.Sprintf(account, "needs_sign_in", `{"client_id":"oaiapp_001"}`),
+			want:    []string{"chatgpt"},
+		},
+		{
+			name:    "should not activate an account that signed out",
+			prepare: fmt.Sprintf(account, "needs_sign_in", `{"client_id":"oaiapp_001","signed_out":true}`),
+		},
+		{
+			name: "should not activate anything on a new installation",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "app.db")
+			first, err := Open(t.Context(), path)
+			require.NoError(t, err)
+			_, err = first.ExecContext(t.Context(), `DELETE FROM goose_db_version WHERE version_id > 1; DELETE FROM settings;`+tt.prepare)
+			require.NoError(t, err)
+			require.NoError(t, first.Close())
+
+			second, err := Open(t.Context(), path)
+			require.NoError(t, err)
+			t.Cleanup(func() {
+				require.NoError(t, second.Close())
+			})
+
+			require.Equal(t, tt.want, settingValues(t, second, "active_provider"))
+		})
 	}
 }
