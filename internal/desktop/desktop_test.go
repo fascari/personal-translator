@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"io"
 	"log/slog"
+	"net/http/httptest"
 	"path/filepath"
 	"testing"
 	"testing/fstest"
@@ -60,6 +61,49 @@ func TestNew_ShouldInstallEditMenuForClipboardAndUndo(t *testing.T) {
 	}
 }
 
+func TestNewMenu_ShouldOpenSettingsWithItsShortcut(t *testing.T) {
+	_, err := New(t.Context(), Options{
+		Assets:  fstest.MapFS{},
+		Logger:  slog.New(slog.DiscardHandler),
+		DataDir: t.TempDir(),
+		Secrets: keychaintest.NewMemory(),
+	})
+	require.NoError(t, err)
+
+	item := newMenu(func() {}).FindByLabel("Settings…")
+
+	require.NotNil(t, item)
+	require.Equal(t, "Cmd+,", item.GetAccelerator())
+}
+
+func TestNewAppOptions_ShouldStartWithNoProviderChosen(t *testing.T) {
+	config, err := newAppOptions(t.Context(), Options{
+		Assets:   fstest.MapFS{},
+		Logger:   slog.New(slog.DiscardHandler),
+		DataDir:  t.TempDir(),
+		Secrets:  keychaintest.NewMemory(),
+		UserName: "Ana Souza",
+	}, func() {})
+	require.NoError(t, err)
+	t.Cleanup(config.OnShutdown)
+	connections, ok := config.Services[0].Instance().(*ConnectionsService)
+	require.True(t, ok)
+	settings, ok := config.Services[3].Instance().(*SettingsService)
+	require.True(t, ok)
+
+	listed, err := connections.List(t.Context())
+	require.NoError(t, err)
+	loaded, err := settings.Load(t.Context())
+	require.NoError(t, err)
+
+	require.Empty(t, listed)
+	require.Equal(t, SettingsDTO{
+		DisplayName:   "Ana Souza",
+		OllamaAddress: "http://127.0.0.1:11434",
+		OllamaIsLocal: true,
+	}, loaded)
+}
+
 func TestNewAppOptions_ShouldSendTranslationPiecesToTheWindow(t *testing.T) {
 	opts := Options{
 		Assets:  fstest.MapFS{},
@@ -70,7 +114,7 @@ func TestNewAppOptions_ShouldSendTranslationPiecesToTheWindow(t *testing.T) {
 	app, err := New(t.Context(), opts)
 	require.NoError(t, err)
 	opts.DataDir = t.TempDir()
-	config, err := newAppOptions(t.Context(), opts)
+	config, err := newAppOptions(t.Context(), opts, func() {})
 	require.NoError(t, err)
 	t.Cleanup(config.OnShutdown)
 	svc, ok := config.Services[1].Instance().(*TranslationsService)
@@ -97,6 +141,43 @@ func TestNewAppOptions_ShouldSendTranslationPiecesToTheWindow(t *testing.T) {
 	require.True(t, svc.isDevelopment())
 }
 
+func TestNewAppOptions_ShouldTranslateWithOllamaOnceItIsConnected(t *testing.T) {
+	server := httptest.NewServer(fakeOllamaServer{})
+	t.Cleanup(server.Close)
+	opts := Options{
+		Assets:     fstest.MapFS{},
+		Logger:     slog.New(slog.DiscardHandler),
+		DataDir:    t.TempDir(),
+		Secrets:    keychaintest.NewMemory(),
+		OllamaHost: server.URL,
+	}
+	app, err := New(t.Context(), opts)
+	require.NoError(t, err)
+	opts.DataDir = t.TempDir()
+	config, err := newAppOptions(t.Context(), opts, func() {})
+	require.NoError(t, err)
+	t.Cleanup(config.OnShutdown)
+	translations, ok := config.Services[1].Instance().(*TranslationsService)
+	require.True(t, ok)
+	local, ok := config.Services[2].Instance().(*OllamaService)
+	require.True(t, ok)
+	changed := make(chan struct{}, 1)
+	t.Cleanup(app.Event.On("state:changed", func(*application.CustomEvent) {
+		changed <- struct{}{}
+	}))
+
+	require.NoError(t, local.Connect(t.Context()))
+	got := translations.Translate(t.Context(), translationRequest())
+
+	require.Nil(t, got.Failure)
+	require.Equal(t, "Ollama", got.Provider)
+	select {
+	case <-changed:
+	case <-time.After(5 * time.Second):
+		require.Fail(t, "the windows were not told")
+	}
+}
+
 func TestNewAppOptions_ShouldNeverGiveWailsADebugLog(t *testing.T) {
 	var logs bytes.Buffer
 	config, err := newAppOptions(t.Context(), Options{
@@ -104,7 +185,7 @@ func TestNewAppOptions_ShouldNeverGiveWailsADebugLog(t *testing.T) {
 		Logger:  slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 		DataDir: t.TempDir(),
 		Secrets: keychaintest.NewMemory(),
-	})
+	}, func() {})
 	require.NoError(t, err)
 	t.Cleanup(config.OnShutdown)
 
@@ -124,7 +205,7 @@ func TestNewAppOptions_ShouldCloseSignInAndDatabaseOnShutdown(t *testing.T) {
 		Logger:  slog.New(slog.NewTextHandler(&logs, nil)),
 		DataDir: dir,
 		Secrets: keychaintest.NewMemory(),
-	})
+	}, func() {})
 	require.NoError(t, err)
 	svc, ok := config.Services[0].Instance().(*ConnectionsService)
 	require.True(t, ok)

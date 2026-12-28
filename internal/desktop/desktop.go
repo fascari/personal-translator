@@ -21,6 +21,8 @@ import (
 const (
 	appName      = "Personal Translator"
 	databaseFile = "app.db"
+
+	stateChangedEvent = "state:changed"
 )
 
 type (
@@ -29,53 +31,55 @@ type (
 		Logger  *slog.Logger
 		DataDir string
 		Secrets Secrets
+
+		UserName   string
+		OllamaHost string
 	}
 )
 
 func New(ctx context.Context, opts Options) (*application.App, error) {
-	appOptions, err := newAppOptions(ctx, opts)
+	openSettings := newSettingsOpener()
+	appOptions, err := newAppOptions(ctx, opts, openSettings)
 	if err != nil {
 		return nil, err
 	}
 
 	app := application.New(appOptions)
-	app.Menu.SetApplicationMenu(newMenu())
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:  appName,
-		Width:  560,
-		Height: 620,
-		URL:    "/",
-	})
+	app.Menu.SetApplicationMenu(newMenu(openSettings))
+	openMainWindow(app)
 	return app, nil
 }
 
-func newAppOptions(ctx context.Context, opts Options) (application.Options, error) {
+func newAppOptions(ctx context.Context, opts Options, openSettings func()) (application.Options, error) {
 	db, err := database.Open(ctx, filepath.Join(opts.DataDir, databaseFile))
 	if err != nil {
 		return application.Options{}, fmt.Errorf("opening the app database: %w", err)
 	}
 
+	connections := connection.NewStore(db, time.Now)
+	preferences := settings.New(db)
 	accounts := openai.NewAccounts(
-		chatGPTRecords{store: connection.NewStore(db, time.Now)},
+		chatGPTRecords{store: connections},
 		chatGPTSecrets{Secrets: opts.Secrets},
 	)
 	session := openai.NewSession(openai.SessionOptions{Accounts: accounts})
 	chatgpt := openai.New(openai.Options{
 		Session: session,
-		HostIDs: settings.New(db),
+		HostIDs: preferences,
 		OpenBrowser: func(url string) error {
 			return application.Get().Browser.OpenURL(url)
 		},
 		AgentName: appName,
 	})
 
-	isDevelopment := sync.OnceValue(func() bool {
-		return application.Get().Env.Info().Debug
-	})
+	isDevelopment := newDevelopmentCheck()
+	access := ollamaAccess{
+		preferences:    preferences,
+		connections:    connections,
+		defaultAddress: opts.OllamaHost,
+	}
 	translations := NewTranslationsService(TranslationsOptions{
-		Translator: translate.New(chatGPTGenerator{
-			responses: openai.NewResponses(openai.ResponsesOptions{Session: session}),
-		}),
+		Translator: newTranslator(session, access),
 		Emit: func(delta TranslationDeltaDTO) {
 			application.Get().Event.Emit(translationDeltaEvent, delta)
 		},
@@ -87,16 +91,19 @@ func newAppOptions(ctx context.Context, opts Options) (application.Options, erro
 		Name:        appName,
 		Description: "Translate and improve text in your own voice",
 		Logger:      newWailsLogger(opts.Logger),
-		Services: []application.Service{
+		Services: append([]application.Service{
 			application.NewService(NewConnectionsService(ConnectionsOptions{
 				SignIn:        chatgpt,
 				Session:       session,
 				Accounts:      accounts,
+				Ollama:        access,
+				Choice:        preferences,
 				Logger:        opts.Logger,
 				IsDevelopment: isDevelopment,
+				Changed:       emitStateChanged,
 			})),
 			application.NewService(translations),
-		},
+		}, newLocalServices(opts, access, openSettings)...),
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(opts.Assets),
 		},
@@ -112,4 +119,46 @@ func newAppOptions(ctx context.Context, opts Options) (application.Options, erro
 			}
 		},
 	}, nil
+}
+
+func newTranslator(session *openai.Session, access ollamaAccess) translate.Translator {
+	return translate.New(activeGenerator{
+		preferences: access.preferences,
+		connections: access.connections,
+		generators: map[connection.Provider]translate.Generator{
+			connection.ProviderChatGPT: chatGPTGenerator{
+				responses: openai.NewResponses(openai.ResponsesOptions{Session: session}),
+			},
+			connection.ProviderOllama: ollamaGenerator{access: access},
+		},
+	})
+}
+
+func newLocalServices(opts Options, access ollamaAccess, openSettings func()) []application.Service {
+	return []application.Service{
+		application.NewService(NewOllamaService(OllamaOptions{
+			Access:        access,
+			Logger:        opts.Logger,
+			IsDevelopment: newDevelopmentCheck(),
+			Changed:       emitStateChanged,
+		})),
+		application.NewService(NewSettingsService(SettingsOptions{
+			Preferences: access.preferences,
+			Ollama:      access,
+			DefaultName: opts.UserName,
+			OpenWindow:  openSettings,
+			Logger:      opts.Logger,
+			Changed:     emitStateChanged,
+		})),
+	}
+}
+
+func newDevelopmentCheck() func() bool {
+	return sync.OnceValue(func() bool {
+		return application.Get().Env.Info().Debug
+	})
+}
+
+func emitStateChanged() {
+	application.Get().Event.Emit(stateChangedEvent)
 }
