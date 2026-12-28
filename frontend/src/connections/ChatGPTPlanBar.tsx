@@ -5,7 +5,13 @@ import { ChatGPTLogo } from "./ChatGPTLogo";
 import { ContinueWithChatGPT } from "./ContinueWithChatGPT";
 import type { ConnectionsState } from "./useConnections";
 
-export function ChatGPTPlanBar({ state }: { state: ConnectionsState }) {
+interface Props {
+  state: ConnectionsState;
+  /** Shown only while the plan can be used. */
+  modelSelector: ReactNode;
+}
+
+export function ChatGPTPlanBar({ state, modelSelector }: Props) {
   const { listing, signIn, usagePage } = state;
   const action = useRef<HTMLButtonElement>(null);
   const shown = useRef({ listing, signIn: signIn.kind });
@@ -33,7 +39,7 @@ export function ChatGPTPlanBar({ state }: { state: ConnectionsState }) {
       aria-label={listing === "failed" ? "Connections" : "ChatGPT plan"}
       className="flex flex-col gap-2 border-t border-border px-4 py-2 text-sm"
     >
-      <Status state={state} action={action} />
+      <Status state={state} action={action} modelSelector={modelSelector} />
       {signIn.kind === "failed" && <p role="alert">{signIn.message}</p>}
       {usagePage === "failed" && (
         <p role="alert">
@@ -48,11 +54,12 @@ const secondaryButton =
   "rounded-md bg-surface-muted px-4 py-2 font-medium outline-none data-[focus-visible]:ring-2 data-[focus-visible]:ring-accent data-[hovered]:opacity-80";
 
 interface StatusProps {
+  modelSelector: ReactNode;
   state: ConnectionsState;
   action: Ref<HTMLButtonElement>;
 }
 
-function Status({ state, action }: StatusProps) {
+function Status({ state, action, modelSelector }: StatusProps) {
   const { chatgpt, listing, signIn } = state;
   if (signIn.kind === "waiting") {
     return (
@@ -112,14 +119,15 @@ function Status({ state, action }: StatusProps) {
   }
   return (
     <Row>
-      <span className="flex items-center gap-2">
+      {modelSelector}
+      <span className="ml-auto flex shrink-0 items-center gap-2">
         <ChatGPTLogo on="surface" />
         Using ChatGPT plan
       </span>
       <Button
         ref={action}
         onPress={() => void state.manageUsage()}
-        className="rounded-sm text-accent outline-none data-[focus-visible]:ring-2 data-[focus-visible]:ring-accent data-[hovered]:underline"
+        className="shrink-0 rounded-sm text-accent outline-none data-[focus-visible]:ring-2 data-[focus-visible]:ring-accent data-[hovered]:underline"
       >
         Manage usage
       </Button>

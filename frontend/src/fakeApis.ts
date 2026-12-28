@@ -1,5 +1,6 @@
 import { vi } from "vitest";
 import type { Connection, ConnectionsApi } from "./connections/api";
+import type { ModelList, ModelsApi } from "./models/api";
 import type { Settings, SettingsApi } from "./settings/api";
 
 export const ana: Connection = {
@@ -24,6 +25,22 @@ export const savedSettings: Settings = {
   ollamaAddress: "http://127.0.0.1:11434",
   ollamaIsLocal: true,
 };
+
+export const twoModels: ModelList = {
+  models: [
+    { id: "model-a", name: "Model A" },
+    { id: "model-b", name: "Model B" },
+  ],
+  selected: "model-a",
+};
+
+export function fakeModels(overrides: Partial<ModelsApi> = {}): ModelsApi {
+  return {
+    list: vi.fn(() => Promise.resolve(twoModels)),
+    choose: vi.fn(() => Promise.resolve()),
+    ...overrides,
+  };
+}
 
 export function inactive(connection: Connection): Connection {
   return { ...connection, active: false };

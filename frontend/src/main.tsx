@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { wailsConnectionsApi } from "./connections/wails";
+import { wailsModelsApi } from "./models/wails";
 import { SettingsView } from "./settings/SettingsView";
 import { wailsSettingsApi } from "./settings/wails";
 import { wailsTranslationApi } from "./translation/wails";
@@ -21,6 +22,7 @@ createRoot(root).render(
     ) : (
       <App
         connections={wailsConnectionsApi}
+        models={wailsModelsApi}
         settings={wailsSettingsApi}
         translation={wailsTranslationApi}
       />

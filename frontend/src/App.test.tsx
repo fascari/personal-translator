@@ -6,14 +6,17 @@ import type { Connection, ConnectionsApi } from "./connections/api";
 import {
   ana,
   fakeConnections,
+  fakeModels,
   fakeSettings,
   inactive,
   localOllama,
   savedSettings,
+  twoModels,
 } from "./fakeApis";
 import { TranslationError } from "./translation/api";
 import type { FailureKind, TranslationApi } from "./translation/api";
 
+const models = fakeModels();
 const settings = fakeSettings();
 const connections = fakeConnections({ list: () => Promise.resolve([ana]) });
 
@@ -24,7 +27,7 @@ const translation: TranslationApi = {
 
 describe("App", () => {
   it("should expose the source text box with an accessible name", () => {
-    render(<App settings={settings} connections={connections} translation={translation} />);
+    render(<App models={models} settings={settings} connections={connections} translation={translation} />);
 
     expect(
       screen.getByRole("textbox", { name: "Source text" }),
@@ -33,7 +36,7 @@ describe("App", () => {
 
   it("should reach the source text box from the keyboard and accept typing", async () => {
     const user = userEvent.setup();
-    render(<App settings={settings} connections={connections} translation={translation} />);
+    render(<App models={models} settings={settings} connections={connections} translation={translation} />);
 
     await user.tab();
     await user.tab();
@@ -49,7 +52,7 @@ describe("App", () => {
     const translate = vi.fn(() =>
       Promise.resolve({ text: "Hi", provider: "ChatGPT", model: "Model A" }),
     );
-    render(<App settings={settings} connections={connections} translation={{ ...translation, translate }} />);
+    render(<App models={models} settings={settings} connections={connections} translation={{ ...translation, translate }} />);
 
     await user.type(screen.getByRole("textbox", { name: "Source text" }), "oi");
     await user.click(screen.getByRole("button", { name: "Translate" }));
@@ -67,6 +70,7 @@ describe("App", () => {
     const translate = vi.fn(() => new Promise<never>(() => undefined));
     render(
       <App
+        models={models}
         settings={settings}
         connections={connections}
         translation={{ ...translation, translate }}
@@ -121,6 +125,7 @@ describe("App with a ChatGPT session", () => {
     const openUsage = vi.fn(() => Promise.resolve());
     render(
       <App
+        models={models}
         settings={settings}
         connections={{
           ...connections,
@@ -137,6 +142,8 @@ describe("App with a ChatGPT session", () => {
       within(bar).queryByRole("button", { name: "Continue with ChatGPT" }),
     ).not.toBeInTheDocument();
     const usage = within(bar).getByRole("button", { name: "Manage usage" });
+    await within(bar).findByRole("button", { name: /Model A/ });
+    await user.tab();
     await user.tab();
     await user.tab();
     await user.tab();
@@ -154,6 +161,7 @@ describe("App with a ChatGPT session", () => {
       .mockResolvedValue();
     render(
       <App
+        models={models}
         settings={settings}
         connections={{
           ...connections,
@@ -184,7 +192,7 @@ describe("App with a ChatGPT session", () => {
       .mockRejectedValueOnce(new Error("locked"))
       .mockResolvedValue([disconnected]);
     render(
-      <App settings={settings} connections={{ ...connections, list }} translation={translation} />,
+      <App models={models} settings={settings} connections={{ ...connections, list }} translation={translation} />,
     );
     const bar = await screen.findByRole("contentinfo", { name: "Connections" });
     expect(bar).toHaveTextContent("The connections could not be read.");
@@ -198,7 +206,7 @@ describe("App with a ChatGPT session", () => {
   });
 
   it("should not take the focus when the first listing arrives", async () => {
-    render(<App settings={settings} connections={connections} translation={translation} />);
+    render(<App models={models} settings={settings} connections={connections} translation={translation} />);
 
     await planBar();
 
@@ -219,6 +227,7 @@ describe("App with a ChatGPT session", () => {
       .mockResolvedValue([disconnected]);
     render(
       <App
+        models={models}
         settings={settings}
         connections={{ ...connections, list }}
         translation={{
@@ -248,6 +257,7 @@ describe("App with a ChatGPT session", () => {
     let fail: (reason: Error) => void = () => undefined;
     render(
       <App
+        models={models}
         settings={settings}
         connections={{
           ...connections,
@@ -291,6 +301,7 @@ describe("App with a ChatGPT session", () => {
       .mockResolvedValue([disconnected]);
     render(
       <App
+        models={models}
         settings={settings}
         connections={{
           ...connections,
@@ -330,6 +341,7 @@ describe("App with a ChatGPT session", () => {
     const enable = vi.fn(() => Promise.resolve(ana));
     render(
       <App
+        models={models}
         settings={settings}
         connections={{
           ...connections,
@@ -363,6 +375,7 @@ describe("App with a ChatGPT session", () => {
     const openUsage = vi.fn(() => Promise.resolve());
     render(
       <App
+        models={models}
         settings={settings}
         connections={{
           ...connections,
@@ -395,6 +408,7 @@ describe("App with a ChatGPT session", () => {
     const user = userEvent.setup();
     render(
       <App
+        models={models}
         settings={settings}
         connections={{ ...connections, list: () => Promise.resolve([ana]) }}
         translation={failing("not_allowed")}
@@ -416,6 +430,7 @@ describe("App with a ChatGPT session", () => {
     const user = userEvent.setup();
     render(
       <App
+        models={models}
         settings={settings}
         connections={{ ...connections, list: () => Promise.resolve([ana]) }}
         translation={failing("other")}
@@ -434,6 +449,7 @@ describe("App with a ChatGPT session", () => {
     let finish: (outcome: "cancelled") => void = () => undefined;
     render(
       <App
+        models={models}
         settings={settings}
         connections={{
           ...connections,
@@ -468,6 +484,7 @@ describe("App with a ChatGPT session", () => {
     const user = userEvent.setup();
     render(
       <App
+        models={models}
         settings={settings}
         connections={{
           ...connections,
@@ -497,6 +514,7 @@ describe("App without a chosen provider", () => {
     const activate = vi.fn(() => Promise.resolve());
     render(
       <App
+        models={models}
         settings={settings}
         connections={fakeConnections({ connectChatGPT: connect, activate })}
         translation={translation}
@@ -511,7 +529,7 @@ describe("App without a chosen provider", () => {
     expect(
       screen.queryByRole("textbox", { name: "Source text" }),
     ).not.toBeInTheDocument();
-    expect(screen.queryByRole("contentinfo")).not.toBeInTheDocument();
+    expect(screen.queryByRole("contentinfo", { name: "ChatGPT plan" })).not.toBeInTheDocument();
 
     await user.tab();
     await user.tab();
@@ -536,6 +554,7 @@ describe("App without a chosen provider", () => {
     });
     render(
       <App
+        models={models}
         settings={settings}
         connections={fakeConnections({
           list: () => Promise.resolve(listed),
@@ -561,6 +580,7 @@ describe("App without a chosen provider", () => {
     const user = userEvent.setup();
     render(
       <App
+        models={models}
         settings={settings}
         connections={fakeConnections({
           connectOllama: () =>
@@ -588,6 +608,7 @@ describe("App without a chosen provider", () => {
     const activate = vi.fn(() => Promise.resolve());
     render(
       <App
+        models={models}
         settings={settings}
         connections={fakeConnections({
           list: () => Promise.resolve([inactive(ana)]),
@@ -614,6 +635,7 @@ describe("App without a chosen provider", () => {
     const activate = vi.fn(() => Promise.resolve());
     render(
       <App
+        models={models}
         settings={settings}
         connections={fakeConnections({
           list: () => Promise.resolve([inactive(localOllama)]),
@@ -641,6 +663,7 @@ describe("App without a chosen provider", () => {
     const activate = vi.fn(() => Promise.resolve());
     render(
       <App
+        models={models}
         settings={settings}
         connections={fakeConnections({
           list: () => Promise.resolve(listed),
@@ -679,6 +702,7 @@ describe("App without a chosen provider", () => {
     let finish: (outcome: "cancelled") => void = () => undefined;
     render(
       <App
+        models={models}
         settings={settings}
         connections={fakeConnections({
           connectChatGPT: () =>
@@ -714,6 +738,7 @@ describe("App without a chosen provider", () => {
     let announce: () => void = () => undefined;
     render(
       <App
+        models={models}
         settings={settings}
         connections={fakeConnections({
           list: () => Promise.resolve(listed),
@@ -755,6 +780,7 @@ describe("App with Ollama", () => {
     const user = userEvent.setup();
     render(
       <App
+        models={models}
         settings={settings}
         connections={fakeConnections({
           list: () => Promise.resolve([localOllama]),
@@ -764,7 +790,7 @@ describe("App with Ollama", () => {
     );
     await screen.findByRole("textbox", { name: "Source text" });
     await waitFor(() => {
-      expect(screen.queryByRole("contentinfo")).not.toBeInTheDocument();
+      expect(screen.queryByRole("contentinfo", { name: "ChatGPT plan" })).not.toBeInTheDocument();
     });
 
     await translate(user);
@@ -777,6 +803,7 @@ describe("App with Ollama", () => {
     const user = userEvent.setup();
     render(
       <App
+        models={models}
         settings={settings}
         connections={fakeConnections({
           list: vi
@@ -791,7 +818,7 @@ describe("App with Ollama", () => {
     await screen.findByRole("alert");
 
     expect(document.body).not.toHaveTextContent(/chatgpt/i);
-    expect(screen.queryByRole("contentinfo")).not.toBeInTheDocument();
+    expect(screen.queryByRole("contentinfo", { name: "ChatGPT plan" })).not.toBeInTheDocument();
   });
 
   it("should clear the failure of the last provider after a switch", async () => {
@@ -800,6 +827,7 @@ describe("App with Ollama", () => {
     let announce: () => void = () => undefined;
     render(
       <App
+        models={models}
         settings={settings}
         connections={fakeConnections({
           list: () => Promise.resolve(listed),
@@ -834,6 +862,7 @@ describe("App with Ollama", () => {
     const api = fakeConnections({ list: () => Promise.resolve(listed) });
     render(
       <App
+        models={models}
         settings={settings}
         connections={api}
         translation={failing("not_running")}
@@ -848,7 +877,7 @@ describe("App with Ollama", () => {
     listed = [localOllama];
     await act(() => api.activate("ollama"));
     await waitFor(() => {
-      expect(screen.queryByRole("contentinfo")).not.toBeInTheDocument();
+      expect(screen.queryByRole("contentinfo", { name: "ChatGPT plan" })).not.toBeInTheDocument();
     });
 
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
@@ -860,6 +889,7 @@ describe("App with Ollama", () => {
     let request: AbortSignal | undefined;
     render(
       <App
+        models={models}
         settings={settings}
         connections={fakeConnections({
           list: () => Promise.resolve(listed),
@@ -912,6 +942,7 @@ describe("App with a failure older than the first listing", () => {
     const api = fakeConnections({ list });
     render(
       <App
+        models={models}
         settings={settings}
         connections={api}
         translation={failing("sign_in_required")}
@@ -945,6 +976,7 @@ describe("App and Settings", () => {
     const open = vi.fn(() => Promise.resolve());
     render(
       <App
+        models={models}
         settings={fakeSettings({
           load: () => Promise.resolve({ ...savedSettings, displayName }),
           open,
@@ -975,5 +1007,128 @@ describe("App and Settings", () => {
     await user.click(screen.getByRole("button", { name: "Settings…" }));
 
     expect(open).toHaveBeenCalledOnce();
+  });
+});
+
+describe("App with a model selector", () => {
+  it("should follow the active connection", async () => {
+    let listed = [ana, inactive(localOllama)];
+    const api = fakeConnections({ list: () => Promise.resolve(listed) });
+    const list = vi.fn((provider: string) =>
+      Promise.resolve({
+        models: [{ id: `${provider}-1`, name: `${provider} one` }],
+        selected: `${provider}-1`,
+      }),
+    );
+    render(
+      <App
+        models={fakeModels({ list })}
+        settings={settings}
+        connections={api}
+        translation={translation}
+      />,
+    );
+    expect(
+      await within(await planBar()).findByRole("button", {
+        name: /chatgpt one/,
+      }),
+    ).toBeInTheDocument();
+
+    listed = [inactive(ana), localOllama];
+    await act(() => api.activate("ollama"));
+
+    expect(
+      await within(
+        await screen.findByRole("contentinfo", { name: "Model" }),
+      ).findByRole("button", { name: /ollama one/ }),
+    ).toBeInTheDocument();
+    expect(document.body).not.toHaveTextContent(/chatgpt/i);
+    expect(list.mock.calls).toEqual([["chatgpt"], ["ollama"]]);
+  });
+
+  it("should lead back to the sign-in when the models show that it ended", async () => {
+    let listed = [ana];
+    const list = vi.fn(() => {
+      listed = [disconnected];
+      return Promise.reject(new Error("The models could not be read."));
+    });
+    render(
+      <App
+        models={fakeModels({ list })}
+        settings={settings}
+        connections={fakeConnections({ list: () => Promise.resolve(listed) })}
+        translation={translation}
+      />,
+    );
+
+    expect(
+      await within(await planBar()).findByRole("button", {
+        name: "Continue with ChatGPT",
+      }),
+    ).toBeInTheDocument();
+    expect(list).toHaveBeenCalledOnce();
+  });
+
+  it.each<{ name: string; before: Connection; after: Connection }>([
+    {
+      name: "Ollama starts",
+      before: { ...localOllama, status: "not_running" },
+      after: localOllama,
+    },
+    {
+      name: "the address of Ollama changes",
+      before: localOllama,
+      after: { ...localOllama, label: "http://127.0.0.1:18434" },
+    },
+  ])("should read the models again when $name", async ({ before, after }) => {
+    let listed = [before];
+    const api = fakeConnections({ list: () => Promise.resolve(listed) });
+    const list = vi
+      .fn(() => Promise.resolve(twoModels))
+      .mockResolvedValueOnce({
+        models: [{ id: "old", name: "Old model" }],
+        selected: "old",
+      });
+    render(
+      <App
+        models={fakeModels({ list })}
+        settings={settings}
+        connections={api}
+        translation={translation}
+      />,
+    );
+    await screen.findByRole("button", { name: /Old model/ });
+
+    listed = [after];
+    await act(() => api.activate("ollama"));
+
+    expect(
+      await screen.findByRole("button", { name: /Model A/ }),
+    ).toBeInTheDocument();
+    expect(list).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([
+    { name: "a sign-in is needed", account: disconnected },
+    { name: "plan usage is off", account: planOff },
+  ])("should ask for no models while $name", async ({ account }) => {
+    const list = vi.fn(() => Promise.resolve(twoModels));
+    render(
+      <App
+        models={fakeModels({ list })}
+        settings={settings}
+        connections={{
+          ...connections,
+          list: () => Promise.resolve([account]),
+        }}
+        translation={translation}
+      />,
+    );
+
+    await within(await planBar()).findByRole("button", {
+      name: "Continue with ChatGPT",
+    });
+
+    expect(list).not.toHaveBeenCalled();
   });
 });

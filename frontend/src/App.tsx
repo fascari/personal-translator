@@ -7,6 +7,8 @@ import { OllamaFailureCard } from "./connections/OllamaFailureCard";
 import { ProviderChoice } from "./connections/ProviderChoice";
 import { useConnections } from "./connections/useConnections";
 import type { ConnectionsState } from "./connections/useConnections";
+import type { ModelsApi } from "./models/api";
+import { ModelSelector } from "./models/ModelSelector";
 import type { SettingsApi } from "./settings/api";
 import { useSettings } from "./settings/useSettings";
 import type { Failure, TranslationApi } from "./translation/api";
@@ -14,11 +16,12 @@ import { TranslationView } from "./translation/TranslationView";
 
 interface AppProps {
   connections: ConnectionsApi;
+  models: ModelsApi;
   settings: SettingsApi;
   translation: TranslationApi;
 }
 
-export function App({ connections, settings, translation }: AppProps) {
+export function App({ connections, models, settings, translation }: AppProps) {
   const state = useConnections(connections);
   const { settings: saved } = useSettings(settings);
   const { active, listing } = state;
@@ -36,6 +39,15 @@ export function App({ connections, settings, translation }: AppProps) {
   }, [isChoosing]);
   const showsPlan =
     active?.provider === "chatgpt" || (listing === "failed" && !active);
+  const modelSelector = active && (
+    <ModelSelector
+      key={`${session ?? ""} ${active.label}`}
+      api={models}
+      provider={active.provider}
+      status={active.status}
+      onFailure={state.refreshListing}
+    />
+  );
   return (
     <main className="flex h-screen flex-col">
       <header className="grid grid-cols-[1fr_auto_1fr] items-center px-4 py-2">
@@ -62,7 +74,17 @@ export function App({ connections, settings, translation }: AppProps) {
           renderFailure={(failure) => failureCard(failure, state)}
         />
       </div>
-      {showsPlan && <ChatGPTPlanBar state={state} />}
+      {showsPlan && (
+        <ChatGPTPlanBar state={state} modelSelector={modelSelector} />
+      )}
+      {active && !showsPlan && (
+        <footer
+          aria-label="Model"
+          className="flex min-h-13 items-center border-t border-border px-4 py-2 text-sm"
+        >
+          {modelSelector}
+        </footer>
+      )}
     </main>
   );
 }
