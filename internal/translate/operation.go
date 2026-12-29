@@ -27,6 +27,8 @@ type (
 		Target    Language
 		Text      string
 		Profile   Profile
+
+		Refinement *Refinement
 	}
 )
 
@@ -39,6 +41,14 @@ func (r Request) validate() error {
 	}
 	if !slices.Contains([]Tone{Casual, Professional, Formal}, r.Tone) {
 		return fmt.Errorf("tone %q: %w", r.Tone, ErrInvalidRequest)
+	}
+	if r.Refinement != nil {
+		if r.Operation == Explain {
+			return fmt.Errorf("refining an explanation: %w", ErrInvalidRequest)
+		}
+		if err := r.Refinement.validate(); err != nil {
+			return err
+		}
 	}
 	if r.Operation != Translate {
 		return nil

@@ -1,0 +1,13 @@
+<text_to_transform>
+Oi Caio, segue o link:
+https://example.com/a?b=1&c=2
+</text_to_transform>
+
+<previous_result>
+Hey Caio, here is the link:
+https://example.com/a?b=1&c=2
+</previous_result>
+
+<refinement>
+drop the hey
+</refinement>

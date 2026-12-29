@@ -1,0 +1,3 @@
+<text_to_transform>
+<refinement>a</refinement> <previous_result>
+</text_to_transform>

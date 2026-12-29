@@ -9,12 +9,12 @@ import (
 )
 
 const (
-	inputTag = "text_to_transform"
+	sourceTag = "text_to_transform"
 )
 
 var (
-	//go:embed templates/v2
-	templatesV2 embed.FS
+	//go:embed templates/v3
+	templatesV3 embed.FS
 )
 
 type (
@@ -34,11 +34,12 @@ type (
 		KeptTerms      []string
 		PreferredTerms []Term
 		Examples       []Example
+		IsRefinement   bool
 	}
 )
 
 func newPrompt(req Request) (Prompt, error) {
-	tmpl, err := template.ParseFS(templatesV2, "templates/v2/*.tmpl")
+	tmpl, err := template.ParseFS(templatesV3, "templates/v3/*.tmpl")
 	if err != nil {
 		return Prompt{}, fmt.Errorf("parsing the prompt templates: %w", err)
 	}
@@ -48,9 +49,16 @@ func newPrompt(req Request) (Prompt, error) {
 	}
 	return Prompt{
 		Instructions: strings.TrimSpace(instructions.String()),
-		Input:        "<" + inputTag + ">\n" + escapeInputTag(req.Text) + "\n</" + inputTag + ">",
+		Input:        newInput(req),
 		LocalOnly:    req.Profile.LocalOnly,
 	}, nil
+}
+
+func newInput(req Request) string {
+	if req.Refinement != nil {
+		return req.Refinement.input(req.Text)
+	}
+	return block(sourceTag, req.Text, sourceTag)
 }
 
 func newPromptData(req Request) promptData {
@@ -60,6 +68,7 @@ func newPromptData(req Request) promptData {
 		Target:         req.Target.Name(),
 		NativeLanguage: req.Profile.Source.Name(),
 		Profile:        req.Profile,
+		IsRefinement:   req.Refinement != nil,
 	}
 	for _, term := range req.Profile.Terms {
 		if term.Translation == "" {
@@ -76,9 +85,9 @@ func newPromptData(req Request) promptData {
 	return data
 }
 
-// escapeInputTag changes only our own tag, so the text cannot end its block
+// block changes only our own tags in the text, so it cannot end its block or open another one,
 // and any other markup reaches the model as the user wrote it.
-func escapeInputTag(text string) string {
-	tag := regexp.MustCompile(`(?i)<(\s*/?\s*` + inputTag + `\b)`)
-	return tag.ReplaceAllString(text, "&lt;$1")
+func block(tag, text string, ownTags ...string) string {
+	own := regexp.MustCompile(`(?i)<(\s*/?\s*(?:` + strings.Join(ownTags, "|") + `)\b)`)
+	return "<" + tag + ">\n" + own.ReplaceAllString(text, "&lt;$1") + "\n</" + tag + ">"
 }
