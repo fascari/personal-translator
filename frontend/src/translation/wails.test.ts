@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { TranslationRequest } from "./api";
 import { wailsTranslationApi } from "./wails";
 
 type Listener = (event: { data: unknown }) => void;
@@ -15,6 +16,15 @@ vi.mock("@wailsio/runtime", () => ({
   Events: events,
   Clipboard: clipboard,
 }));
+
+const request: TranslationRequest = {
+  operation: "translate",
+  tone: "casual",
+  sourceLanguage: "pt-BR",
+  targetLanguage: "en-US",
+  profileId: "PROFILE001",
+  text: "Oi",
+};
 
 const result = { text: "Hey there", provider: "ChatGPT", model: "Model A" };
 
@@ -37,16 +47,16 @@ describe("wailsTranslationApi", () => {
   });
 
   it("should pass on only the pieces of its own request", async () => {
-    service.Translate.mockImplementation((request: { id: string }) => {
+    service.Translate.mockImplementation((sent: { id: string }) => {
       const piece = { provider: "ChatGPT", model: "Model A" };
       emit({ data: { ...piece, requestId: "another", text: "no" } });
-      emit({ data: { ...piece, requestId: request.id, text: "Hey" } });
+      emit({ data: { ...piece, requestId: sent.id, text: "Hey" } });
       emit({ data: null });
       return call(Promise.resolve(result));
     });
     const onDelta = vi.fn();
 
-    await expect(wailsTranslationApi.translate("Oi", onDelta, signal)).resolves.toEqual(
+    await expect(wailsTranslationApi.translate(request, onDelta, signal)).resolves.toEqual(
       result,
     );
 
@@ -55,8 +65,8 @@ describe("wailsTranslationApi", () => {
       expect.any(Function),
     );
     expect(service.Translate).toHaveBeenCalledExactlyOnceWith({
+      ...request,
       id: expect.any(String) as string,
-      text: "Oi",
     });
     expect(onDelta).toHaveBeenCalledExactlyOnceWith({
       text: "Hey",
@@ -69,11 +79,11 @@ describe("wailsTranslationApi", () => {
   it("should use a new id for each request", async () => {
     service.Translate.mockImplementation(() => call(Promise.resolve(result)));
 
-    await wailsTranslationApi.translate("Oi", vi.fn(), signal);
-    await wailsTranslationApi.translate("Oi", vi.fn(), signal);
+    await wailsTranslationApi.translate(request, vi.fn(), signal);
+    await wailsTranslationApi.translate(request, vi.fn(), signal);
 
     const ids = service.Translate.mock.calls.map(
-      ([request]) => (request as { id: string }).id,
+      ([sent]) => (sent as { id: string }).id,
     );
     expect(new Set(ids).size).toBe(2);
   });
@@ -84,7 +94,7 @@ describe("wailsTranslationApi", () => {
     );
 
     await expect(
-      wailsTranslationApi.translate("Oi", vi.fn(), signal),
+      wailsTranslationApi.translate(request, vi.fn(), signal),
     ).rejects.toThrow("The connection dropped.");
 
     expect(off).toHaveBeenCalledOnce();
@@ -97,6 +107,7 @@ describe("wailsTranslationApi", () => {
     { sent: "not_allowed", kind: "not_allowed" },
     { sent: "not_running", kind: "not_running" },
     { sent: "no_model", kind: "no_model" },
+    { sent: "local_only", kind: "local_only" },
     { sent: "something_new", kind: "other" },
   ])("should reject a $sent failure as $kind", async ({ sent, kind }) => {
     service.Translate.mockReturnValue(
@@ -112,7 +123,7 @@ describe("wailsTranslationApi", () => {
     );
 
     await expect(
-      wailsTranslationApi.translate("Oi", vi.fn(), signal),
+      wailsTranslationApi.translate(request, vi.fn(), signal),
     ).rejects.toMatchObject({ kind, message: "It failed." });
     expect(off).toHaveBeenCalledOnce();
   });
@@ -121,7 +132,7 @@ describe("wailsTranslationApi", () => {
     const running = call(Promise.resolve(result));
     service.Translate.mockReturnValue(running);
 
-    await wailsTranslationApi.translate("Oi", vi.fn(), signal);
+    await wailsTranslationApi.translate(request, vi.fn(), signal);
 
     expect(running.cancelOn).toHaveBeenCalledExactlyOnceWith(signal);
   });

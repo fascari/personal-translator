@@ -1,8 +1,12 @@
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
-import type { Failure, TranslationApi } from "./api";
+import type { Failure, Translation, TranslationApi } from "./api";
 import { ResultPane } from "./ResultPane";
 import { SourcePane } from "./SourcePane";
+import type { LanguageProblem } from "./SourcePane";
+import { detectLanguage } from "./detectLanguage";
+import type { Language, Operation } from "./options";
+import type { Composer } from "./useComposer";
 import { useTranslation } from "./useTranslation";
 
 // WebKit ends a composition before the Esc that closed it, so isComposing is
@@ -14,8 +18,25 @@ function isComposing(event: KeyboardEvent): boolean {
   return event.isComposing || event.keyCode === compositionKeyCode;
 }
 
+function findLanguageProblem(
+  spoken: Language | undefined,
+  target: Language,
+): LanguageProblem | null {
+  if (spoken === undefined) {
+    return "unknown";
+  }
+  return spoken === target ? "same" : null;
+}
+
+/** The text that a result took the place of, kept so that it can come back. */
+interface Replacement {
+  by: Translation;
+  original: string;
+}
+
 interface TranslationViewProps {
   api: TranslationApi;
+  composer: Composer;
   /** The provider session in use: undefined while unknown, null when there is none. */
   session?: string | null | undefined;
   onFailure?: () => void;
@@ -25,13 +46,59 @@ interface TranslationViewProps {
 
 export function TranslationView({
   api,
+  composer,
   session,
   onFailure,
   renderFailure = () => null,
 }: TranslationViewProps) {
   const [source, setSource] = useState("");
-  const { state, copyState, translate, regenerate, cancel, copy } =
-    useTranslation(api, { onFailure, session });
+  const [replacement, setReplacement] = useState<Replacement | null>(null);
+  const { operation, tone, target, profileId } = composer;
+  // Each tab keeps its own result, so a visit to Explain loses nothing.
+  const tabs = {
+    translate: useTranslation(api, { onFailure, session }),
+    improve: useTranslation(api, { onFailure, session }),
+    explain: useTranslation(api, { onFailure, session }),
+  };
+  const { state, copyState, translate, cancel, copy } = tabs[operation];
+  const detected = detectLanguage(source);
+  const spoken = composer.source === "detect" ? detected : composer.source;
+  const hasText = source.trim() !== "";
+  const languageProblem =
+    operation === "translate" && hasText
+      ? findLanguageProblem(spoken, target)
+      : null;
+  const canImprove = hasText && profileId !== undefined;
+  const canRun = canImprove && languageProblem === null;
+
+  const send = (requested: Operation) => {
+    if (profileId !== undefined) {
+      void translate({
+        operation: requested,
+        tone,
+        sourceLanguage: spoken,
+        targetLanguage: target,
+        profileId,
+        text: source,
+      });
+    }
+  };
+
+  const undoable =
+    state.kind === "done" &&
+    replacement?.by === state.translation &&
+    source === state.translation.text
+      ? replacement
+      : null;
+  const toggleReplacement = () => {
+    if (undoable) {
+      setSource(undoable.original);
+      setReplacement(null);
+    } else if (state.kind === "done") {
+      setReplacement({ by: state.translation, original: source });
+      setSource(state.translation.text);
+    }
+  };
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -63,9 +130,32 @@ export function TranslationView({
       <SourcePane
         text={source}
         onChange={setSource}
-        onTranslate={() => void translate(source)}
+        composer={composer}
+        detected={detected}
+        canRun={canRun}
+        onRun={() => {
+          if (canRun) {
+            send(operation);
+          }
+        }}
+        canImprove={canImprove}
+        onImprove={() => {
+          send("improve");
+        }}
         onCancel={cancel}
-        isTranslating={state.kind === "streaming"}
+        onClear={() => {
+          setSource("");
+          for (const tab of Object.values(tabs)) {
+            tab.clear();
+          }
+          composer.chooseSource("detect");
+        }}
+        isRunning={state.kind === "streaming"}
+        canClear={
+          source !== "" ||
+          Object.values(tabs).some((tab) => tab.state.kind !== "empty")
+        }
+        languageProblem={languageProblem}
         hasResult={state.kind === "done"}
       />
       <ResultPane
@@ -73,7 +163,8 @@ export function TranslationView({
         copyState={copyState}
         renderFailure={renderFailure}
         onCopy={() => void copy()}
-        onRegenerate={() => void regenerate()}
+        isReplaced={undoable !== null}
+        onReplace={toggleReplacement}
       />
     </div>
   );

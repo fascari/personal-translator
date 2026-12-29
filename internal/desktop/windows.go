@@ -14,7 +14,7 @@ const (
 func openMainWindow(app *application.App) {
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:  appName,
-		Width:  560,
+		Width:  700,
 		Height: 620,
 		URL:    "/",
 	})
@@ -36,12 +36,13 @@ func newSettingsOpener() func() {
 			return
 		}
 		app.Window.NewWithOptions(application.WebviewWindowOptions{
-			Name:          settingsWindow,
-			Title:         "Settings",
-			Width:         560,
-			Height:        360,
-			DisableResize: true,
-			URL:           "/#settings",
+			Name:      settingsWindow,
+			Title:     "Settings",
+			Width:     760,
+			Height:    620,
+			MinWidth:  640,
+			MinHeight: 420,
+			URL:       "/#settings",
 		})
 	}
 }

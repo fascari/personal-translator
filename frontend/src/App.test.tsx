@@ -7,16 +7,21 @@ import {
   ana,
   fakeConnections,
   fakeModels,
+  fakeProfiles,
   fakeSettings,
   inactive,
   localOllama,
+  neutral,
   savedSettings,
   twoModels,
+  twoProfiles,
 } from "./fakeApis";
+import type { ProfilesApi } from "./profiles/api";
 import { TranslationError } from "./translation/api";
 import type { FailureKind, TranslationApi } from "./translation/api";
 
 const models = fakeModels();
+const profiles = fakeProfiles();
 const settings = fakeSettings();
 const connections = fakeConnections({ list: () => Promise.resolve([ana]) });
 
@@ -27,7 +32,7 @@ const translation: TranslationApi = {
 
 describe("App", () => {
   it("should expose the source text box with an accessible name", () => {
-    render(<App models={models} settings={settings} connections={connections} translation={translation} />);
+    render(<App models={models} profiles={profiles} settings={settings} connections={connections} translation={translation} />);
 
     expect(
       screen.getByRole("textbox", { name: "Source text" }),
@@ -36,8 +41,14 @@ describe("App", () => {
 
   it("should reach the source text box from the keyboard and accept typing", async () => {
     const user = userEvent.setup();
-    render(<App models={models} settings={settings} connections={connections} translation={translation} />);
+    render(<App models={models} profiles={profiles} settings={settings} connections={connections} translation={translation} />);
 
+    await screen.findByRole("button", { name: /Voice/ });
+    await user.tab();
+    expect(screen.getByRole("radio", { name: "Translate" })).toHaveFocus();
+    await user.tab();
+    await user.tab();
+    expect(screen.getByRole("button", { name: /Voice/ })).toHaveFocus();
     await user.tab();
     await user.tab();
     const textbox = screen.getByRole("textbox", { name: "Source text" });
@@ -52,14 +63,21 @@ describe("App", () => {
     const translate = vi.fn(() =>
       Promise.resolve({ text: "Hi", provider: "ChatGPT", model: "Model A" }),
     );
-    render(<App models={models} settings={settings} connections={connections} translation={{ ...translation, translate }} />);
+    render(<App models={models} profiles={profiles} settings={settings} connections={connections} translation={{ ...translation, translate }} />);
 
     await user.type(screen.getByRole("textbox", { name: "Source text" }), "oi");
     await user.click(screen.getByRole("button", { name: "Translate" }));
 
     expect(await screen.findByText("Hi")).toBeInTheDocument();
     expect(translate).toHaveBeenCalledExactlyOnceWith(
-      "oi",
+      {
+        operation: "translate",
+        tone: "casual",
+        sourceLanguage: "pt-BR",
+        targetLanguage: "en-US",
+        profileId: "builtin:neutral",
+        text: "oi",
+      },
       expect.any(Function),
       expect.any(AbortSignal),
     );
@@ -71,6 +89,7 @@ describe("App", () => {
     render(
       <App
         models={models}
+        profiles={profiles}
         settings={settings}
         connections={connections}
         translation={{ ...translation, translate }}
@@ -126,6 +145,7 @@ describe("App with a ChatGPT session", () => {
     render(
       <App
         models={models}
+        profiles={profiles}
         settings={settings}
         connections={{
           ...connections,
@@ -143,8 +163,13 @@ describe("App with a ChatGPT session", () => {
     ).not.toBeInTheDocument();
     const usage = within(bar).getByRole("button", { name: "Manage usage" });
     await within(bar).findByRole("button", { name: /Model A/ });
+    screen.getByRole("textbox", { name: "Source text" }).focus();
     await user.tab();
+    expect(screen.getByRole("button", { name: /From/ })).toHaveFocus();
     await user.tab();
+    expect(screen.getByRole("button", { name: "Swap languages" })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: /To$/ })).toHaveFocus();
     await user.tab();
     await user.tab();
     expect(usage).toHaveFocus();
@@ -162,6 +187,7 @@ describe("App with a ChatGPT session", () => {
     render(
       <App
         models={models}
+        profiles={profiles}
         settings={settings}
         connections={{
           ...connections,
@@ -192,7 +218,7 @@ describe("App with a ChatGPT session", () => {
       .mockRejectedValueOnce(new Error("locked"))
       .mockResolvedValue([disconnected]);
     render(
-      <App models={models} settings={settings} connections={{ ...connections, list }} translation={translation} />,
+      <App models={models} profiles={profiles} settings={settings} connections={{ ...connections, list }} translation={translation} />,
     );
     const bar = await screen.findByRole("contentinfo", { name: "Connections" });
     expect(bar).toHaveTextContent("The connections could not be read.");
@@ -206,7 +232,7 @@ describe("App with a ChatGPT session", () => {
   });
 
   it("should not take the focus when the first listing arrives", async () => {
-    render(<App models={models} settings={settings} connections={connections} translation={translation} />);
+    render(<App models={models} profiles={profiles} settings={settings} connections={connections} translation={translation} />);
 
     await planBar();
 
@@ -228,6 +254,7 @@ describe("App with a ChatGPT session", () => {
     render(
       <App
         models={models}
+        profiles={profiles}
         settings={settings}
         connections={{ ...connections, list }}
         translation={{
@@ -258,6 +285,7 @@ describe("App with a ChatGPT session", () => {
     render(
       <App
         models={models}
+        profiles={profiles}
         settings={settings}
         connections={{
           ...connections,
@@ -302,6 +330,7 @@ describe("App with a ChatGPT session", () => {
     render(
       <App
         models={models}
+        profiles={profiles}
         settings={settings}
         connections={{
           ...connections,
@@ -342,6 +371,7 @@ describe("App with a ChatGPT session", () => {
     render(
       <App
         models={models}
+        profiles={profiles}
         settings={settings}
         connections={{
           ...connections,
@@ -376,6 +406,7 @@ describe("App with a ChatGPT session", () => {
     render(
       <App
         models={models}
+        profiles={profiles}
         settings={settings}
         connections={{
           ...connections,
@@ -409,6 +440,7 @@ describe("App with a ChatGPT session", () => {
     render(
       <App
         models={models}
+        profiles={profiles}
         settings={settings}
         connections={{ ...connections, list: () => Promise.resolve([ana]) }}
         translation={failing("not_allowed")}
@@ -431,6 +463,7 @@ describe("App with a ChatGPT session", () => {
     render(
       <App
         models={models}
+        profiles={profiles}
         settings={settings}
         connections={{ ...connections, list: () => Promise.resolve([ana]) }}
         translation={failing("other")}
@@ -450,6 +483,7 @@ describe("App with a ChatGPT session", () => {
     render(
       <App
         models={models}
+        profiles={profiles}
         settings={settings}
         connections={{
           ...connections,
@@ -485,6 +519,7 @@ describe("App with a ChatGPT session", () => {
     render(
       <App
         models={models}
+        profiles={profiles}
         settings={settings}
         connections={{
           ...connections,
@@ -515,6 +550,7 @@ describe("App without a chosen provider", () => {
     render(
       <App
         models={models}
+        profiles={profiles}
         settings={settings}
         connections={fakeConnections({ connectChatGPT: connect, activate })}
         translation={translation}
@@ -555,6 +591,7 @@ describe("App without a chosen provider", () => {
     render(
       <App
         models={models}
+        profiles={profiles}
         settings={settings}
         connections={fakeConnections({
           list: () => Promise.resolve(listed),
@@ -581,6 +618,7 @@ describe("App without a chosen provider", () => {
     render(
       <App
         models={models}
+        profiles={profiles}
         settings={settings}
         connections={fakeConnections({
           connectOllama: () =>
@@ -609,6 +647,7 @@ describe("App without a chosen provider", () => {
     render(
       <App
         models={models}
+        profiles={profiles}
         settings={settings}
         connections={fakeConnections({
           list: () => Promise.resolve([inactive(ana)]),
@@ -636,6 +675,7 @@ describe("App without a chosen provider", () => {
     render(
       <App
         models={models}
+        profiles={profiles}
         settings={settings}
         connections={fakeConnections({
           list: () => Promise.resolve([inactive(localOllama)]),
@@ -664,6 +704,7 @@ describe("App without a chosen provider", () => {
     render(
       <App
         models={models}
+        profiles={profiles}
         settings={settings}
         connections={fakeConnections({
           list: () => Promise.resolve(listed),
@@ -703,6 +744,7 @@ describe("App without a chosen provider", () => {
     render(
       <App
         models={models}
+        profiles={profiles}
         settings={settings}
         connections={fakeConnections({
           connectChatGPT: () =>
@@ -739,6 +781,7 @@ describe("App without a chosen provider", () => {
     render(
       <App
         models={models}
+        profiles={profiles}
         settings={settings}
         connections={fakeConnections({
           list: () => Promise.resolve(listed),
@@ -781,6 +824,7 @@ describe("App with Ollama", () => {
     render(
       <App
         models={models}
+        profiles={profiles}
         settings={settings}
         connections={fakeConnections({
           list: () => Promise.resolve([localOllama]),
@@ -804,6 +848,7 @@ describe("App with Ollama", () => {
     render(
       <App
         models={models}
+        profiles={profiles}
         settings={settings}
         connections={fakeConnections({
           list: vi
@@ -828,6 +873,7 @@ describe("App with Ollama", () => {
     render(
       <App
         models={models}
+        profiles={profiles}
         settings={settings}
         connections={fakeConnections({
           list: () => Promise.resolve(listed),
@@ -863,6 +909,7 @@ describe("App with Ollama", () => {
     render(
       <App
         models={models}
+        profiles={profiles}
         settings={settings}
         connections={api}
         translation={failing("not_running")}
@@ -890,6 +937,7 @@ describe("App with Ollama", () => {
     render(
       <App
         models={models}
+        profiles={profiles}
         settings={settings}
         connections={fakeConnections({
           list: () => Promise.resolve(listed),
@@ -943,6 +991,7 @@ describe("App with a failure older than the first listing", () => {
     render(
       <App
         models={models}
+        profiles={profiles}
         settings={settings}
         connections={api}
         translation={failing("sign_in_required")}
@@ -977,6 +1026,7 @@ describe("App and Settings", () => {
     render(
       <App
         models={models}
+        profiles={profiles}
         settings={fakeSettings({
           load: () => Promise.resolve({ ...savedSettings, displayName }),
           open,
@@ -1023,6 +1073,7 @@ describe("App with a model selector", () => {
     render(
       <App
         models={fakeModels({ list })}
+        profiles={profiles}
         settings={settings}
         connections={api}
         translation={translation}
@@ -1055,6 +1106,7 @@ describe("App with a model selector", () => {
     render(
       <App
         models={fakeModels({ list })}
+        profiles={profiles}
         settings={settings}
         connections={fakeConnections({ list: () => Promise.resolve(listed) })}
         translation={translation}
@@ -1092,6 +1144,7 @@ describe("App with a model selector", () => {
     render(
       <App
         models={fakeModels({ list })}
+        profiles={profiles}
         settings={settings}
         connections={api}
         translation={translation}
@@ -1116,6 +1169,7 @@ describe("App with a model selector", () => {
     render(
       <App
         models={fakeModels({ list })}
+        profiles={profiles}
         settings={settings}
         connections={{
           ...connections,
@@ -1130,5 +1184,199 @@ describe("App with a model selector", () => {
     });
 
     expect(list).not.toHaveBeenCalled();
+  });
+});
+
+describe("App with profiles", () => {
+  const done = { text: "Hi", provider: "ChatGPT", model: "Model A" };
+
+  function renderWith(api: ProfilesApi, translateApi = translation) {
+    render(
+      <App
+        models={models}
+        profiles={api}
+        settings={settings}
+        connections={connections}
+        translation={translateApi}
+      />,
+    );
+  }
+
+  /** Keeps the chosen profile, as Go does. */
+  function rememberingProfiles() {
+    let selected = neutral.id;
+    return fakeProfiles({
+      list: () => Promise.resolve({ ...twoProfiles, selected }),
+      choose: (id) => {
+        selected = id;
+        return Promise.resolve();
+      },
+    });
+  }
+
+  async function choose(
+    user: ReturnType<typeof userEvent.setup>,
+    control: RegExp,
+    option: string,
+  ) {
+    await user.click(await screen.findByRole("button", { name: control }));
+    await user.click(screen.getByRole("option", { name: option }));
+  }
+
+  it("should send the defaults of the chosen profile", async () => {
+    const user = userEvent.setup();
+    const run = vi.fn(() => Promise.resolve(done));
+    renderWith(rememberingProfiles(), { ...translation, translate: run });
+    await choose(user, /Tone/, "Professional");
+
+    await choose(user, /Voice/, "Ana's voice");
+    await user.type(
+      screen.getByRole("textbox", { name: "Source text" }),
+      "I has a question",
+    );
+    await user.click(screen.getByRole("button", { name: "Improve" }));
+
+    expect(run).toHaveBeenCalledExactlyOnceWith(
+      {
+        operation: "improve",
+        tone: "formal",
+        sourceLanguage: "en-US",
+        targetLanguage: "en-US",
+        profileId: "PROFILE001",
+        text: "I has a question",
+      },
+      expect.any(Function),
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("should send a tone chosen over the default of the profile", async () => {
+    const user = userEvent.setup();
+    const run = vi.fn(() => Promise.resolve(done));
+    renderWith(fakeProfiles(), { ...translation, translate: run });
+
+    await choose(user, /Tone/, "Professional");
+    await translate(user);
+
+    expect(run).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({ tone: "professional" }),
+      expect.any(Function),
+      expect.any(AbortSignal),
+    );
+  });
+
+  it("should return to the last profile when the choice is refused", async () => {
+    const user = userEvent.setup();
+    renderWith(
+      fakeProfiles({ choose: () => Promise.reject(new Error("Try later.")) }),
+    );
+
+    await choose(user, /Voice/, "Ana's voice");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Try later.");
+    expect(screen.getByRole("button", { name: /Voice/ })).toHaveTextContent(
+      "Neutral",
+    );
+  });
+
+  it("should save quick choices in order and keep the last one", async () => {
+    const user = userEvent.setup();
+    const finish: (() => void)[] = [];
+    const save = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          finish.push(resolve);
+        }),
+    );
+    renderWith(fakeProfiles({ choose: save }));
+
+    await choose(user, /Voice/, "Ana's voice");
+    await choose(user, /Voice/, "Neutral");
+    await choose(user, /Voice/, "Ana's voice");
+    expect(save).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      finish[0]?.();
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(save).toHaveBeenCalledTimes(2);
+    });
+    expect(screen.getByRole("button", { name: /Voice/ })).toHaveTextContent(
+      "Ana's voice",
+    );
+  });
+
+  it("should send nothing until the profiles are read", async () => {
+    const user = userEvent.setup();
+    const list = vi
+      .fn<ProfilesApi["list"]>()
+      .mockRejectedValueOnce(new Error("The profiles could not be read."))
+      .mockResolvedValue(twoProfiles);
+    renderWith(fakeProfiles({ list }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "The profiles could not be read.",
+    );
+    await user.type(screen.getByRole("textbox", { name: "Source text" }), "oi");
+    expect(screen.getByRole("button", { name: "Translate" })).toBeDisabled();
+
+    screen
+      .getByRole("button", { name: "Try again to read the profiles" })
+      .focus();
+    await user.keyboard("{Enter}");
+
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Voice/ })).toHaveFocus();
+    });
+    expect(screen.getByRole("button", { name: "Translate" })).toBeEnabled();
+  });
+
+  it("should drop the refusal of a local-only profile once another is chosen", async () => {
+    const user = userEvent.setup();
+    renderWith(rememberingProfiles(), failing("local_only"));
+    await planBar();
+    await translate(user);
+    expect(await screen.findByRole("alert")).toHaveTextContent("Go said no.");
+
+    await choose(user, /Voice/, "Ana's voice");
+
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+
+  it("should choose the operation, the voice and the tone from the keyboard", async () => {
+    const user = userEvent.setup();
+    renderWith(rememberingProfiles());
+    await screen.findByRole("button", { name: /Voice/ });
+
+    await user.tab();
+    await user.keyboard("{ArrowRight}{Enter}");
+    expect(screen.getByRole("radio", { name: "Improve" })).toBeChecked();
+    await user.tab();
+    await user.tab();
+    await user.keyboard("{Enter}{ArrowDown}{Enter}");
+    expect(screen.getByRole("button", { name: /Voice/ })).toHaveTextContent(
+      "Ana's voice",
+    );
+    await waitFor(() => {
+      expect(screen.getByRole("button", { name: /Voice/ })).toHaveFocus();
+    });
+    await user.tab();
+    await user.keyboard("{Enter}{ArrowUp}{Enter}");
+
+    expect(screen.getByRole("button", { name: /Tone/ })).toHaveTextContent(
+      "Professional",
+    );
+  });
+
+  it("should hide the tone for Explain", async () => {
+    const user = userEvent.setup();
+    renderWith(fakeProfiles());
+    expect(screen.getByRole("button", { name: /Tone/ })).toBeInTheDocument();
+
+    await user.click(screen.getByRole("radio", { name: "Explain" }));
+
+    expect(
+      screen.queryByRole("button", { name: /Tone/ }),
+    ).not.toBeInTheDocument();
   });
 });

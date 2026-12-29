@@ -3,6 +3,7 @@ import { createRoot } from "react-dom/client";
 import { App } from "./App";
 import { wailsConnectionsApi } from "./connections/wails";
 import { wailsModelsApi } from "./models/wails";
+import { wailsProfilesApi } from "./profiles/wails";
 import { SettingsView } from "./settings/SettingsView";
 import { wailsSettingsApi } from "./settings/wails";
 import { wailsTranslationApi } from "./translation/wails";
@@ -18,11 +19,16 @@ const isSettingsWindow = window.location.hash === "#settings";
 createRoot(root).render(
   <StrictMode>
     {isSettingsWindow ? (
-      <SettingsView api={wailsSettingsApi} connections={wailsConnectionsApi} />
+      <SettingsView
+        api={wailsSettingsApi}
+        connections={wailsConnectionsApi}
+        profiles={wailsProfilesApi}
+      />
     ) : (
       <App
         connections={wailsConnectionsApi}
         models={wailsModelsApi}
+        profiles={wailsProfilesApi}
         settings={wailsSettingsApi}
         translation={wailsTranslationApi}
       />

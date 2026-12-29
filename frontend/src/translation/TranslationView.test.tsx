@@ -1,8 +1,26 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { Translation, TranslationApi } from "./api";
-import { TranslationView } from "./TranslationView";
+import type {
+  Translation,
+  TranslationApi,
+  TranslationRequest,
+} from "./api";
+import { neutral } from "../fakeApis";
+import { OperationSelector } from "./OperationSelector";
+import { TranslationView as View } from "./TranslationView";
+import type { Operation } from "./options";
+import { useComposer } from "./useComposer";
+
+interface ViewProps {
+  api: TranslationApi;
+  operation?: Operation;
+}
+
+function TranslationView({ api, operation = "translate" }: ViewProps) {
+  const composer = useComposer({ ...neutral, defaultOperation: operation });
+  return <View api={api} composer={composer} />;
+}
 
 const result: Translation = {
   text: "Hey there",
@@ -11,6 +29,7 @@ const result: Translation = {
 };
 
 interface Call {
+  request: TranslationRequest;
   text: string;
   signal: AbortSignal;
   emit: (text: string) => void;
@@ -25,10 +44,11 @@ function controlledApi() {
   );
   const api: TranslationApi = {
     copy: copied,
-    translate: (text, onDelta, signal) =>
+    translate: (request, onDelta, signal) =>
       new Promise<Translation>((resolve, reject) => {
         calls.push({
-          text,
+          request,
+          text: request.text,
           signal,
           emit: (piece) => {
             onDelta({ ...result, text: piece });
@@ -134,7 +154,7 @@ describe("TranslationView", () => {
     });
 
     expect(screen.getByRole("alert")).toHaveTextContent(
-      "The translation could not be completed. Try again.",
+      "The request could not be completed. Try again.",
     );
   });
 
@@ -160,6 +180,13 @@ describe("TranslationView", () => {
     render(<TranslationView api={api} />);
     await user.type(source(), "Oi");
 
+    await user.tab();
+    await user.tab();
+    await user.tab();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Clear" })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole("button", { name: "Improve" })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole("button", { name: "Translate" })).toHaveFocus();
     await user.keyboard("{Enter}");
@@ -359,8 +386,8 @@ describe("TranslationView cancel and translate buttons", () => {
   });
 });
 
-describe("TranslationView regenerate", () => {
-  it("should send the text of the result again, not the edited one", async () => {
+describe("TranslationView run again", () => {
+  it("should send the text on the screen, not the one of the result", async () => {
     const user = userEvent.setup();
     const { api, calls, last } = controlledApi();
     render(<TranslationView api={api} />);
@@ -369,10 +396,9 @@ describe("TranslationView regenerate", () => {
     await finish(last());
     await user.type(source(), " tudo bem");
 
-    await press(user, "Regenerate");
+    await press(user, "Translate");
 
-    expect(calls.map((call) => call.text)).toEqual(["Oi", "Oi"]);
-    expect(source()).toHaveValue("Oi tudo bem");
+    expect(calls.map((call) => call.text)).toEqual(["Oi", "Oi tudo bem"]);
     expect(output()).not.toHaveTextContent("Hey there");
     await finish(last(), "Hi");
     expect(output()).toHaveTextContent("Hi");
@@ -385,7 +411,7 @@ describe("TranslationView regenerate", () => {
     await user.type(source(), "Oi");
     await press(user, "Translate");
     await finish(last());
-    await press(user, "Regenerate");
+    await press(user, "Translate");
     act(() => {
       last().emit("Hi");
     });
@@ -394,25 +420,8 @@ describe("TranslationView regenerate", () => {
 
     expect(output()).toHaveTextContent("Hey there");
     expect(output()).toHaveAttribute("aria-busy", "false");
-    await press(user, "Regenerate");
-    expect(calls.map((call) => call.text)).toEqual(["Oi", "Oi", "Oi"]);
-  });
-
-  it("should move the focus to Cancel when run from the keyboard", async () => {
-    const user = userEvent.setup();
-    const { api, last } = controlledApi();
-    render(<TranslationView api={api} />);
-    await user.type(source(), "Oi");
     await press(user, "Translate");
-    await finish(last());
-    await user.tab();
-    expect(screen.getByRole("button", { name: "Copy" })).toHaveFocus();
-    await user.tab();
-    expect(screen.getByRole("button", { name: "Regenerate" })).toHaveFocus();
-
-    await user.keyboard("{Enter}");
-
-    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    expect(calls.map((call) => call.text)).toEqual(["Oi", "Oi", "Oi"]);
   });
 });
 
@@ -441,7 +450,7 @@ describe("TranslationView copy", () => {
 
     expect(copied).toHaveBeenCalledExactlyOnceWith("Hey there");
     expect(screen.getByRole("button", { name: "Copied" })).toBeInTheDocument();
-    expect(screen.getByRole("status")).toHaveTextContent("Result copied");
+    expect(screen.getByText("Result copied")).toBeInTheDocument();
     act(() => {
       vi.advanceTimersByTime(1500);
     });
@@ -467,9 +476,6 @@ describe("TranslationView copy", () => {
     expect(copied).not.toHaveBeenCalled();
     expect(
       screen.queryByRole("button", { name: "Copy" }),
-    ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole("button", { name: "Regenerate" }),
     ).not.toBeInTheDocument();
   });
 
@@ -504,7 +510,7 @@ describe("TranslationView copy", () => {
     await press(user, "Translate");
     await finish(last());
     await press(user, "Copy");
-    await press(user, "Regenerate");
+    await press(user, "Translate");
     await finish(last(), "Hi");
 
     await act(async () => {
@@ -530,5 +536,341 @@ describe("TranslationView copy", () => {
       "The result could not be copied. Try again.",
     );
     expect(output()).toHaveTextContent("Hey there");
+  });
+});
+
+function control(name: RegExp) {
+  return screen.getByRole("button", { name });
+}
+
+describe("TranslationView languages", () => {
+  it("should say which language it detected", async () => {
+    const user = userEvent.setup();
+    const { api, last } = controlledApi();
+    render(<TranslationView api={api} />);
+    expect(control(/From/)).toHaveTextContent("Detect language");
+
+    await user.type(source(), "você viu isso?");
+
+    expect(control(/From/)).toHaveTextContent("Portuguese (detected)");
+    await press(user, "Translate");
+    expect(last().request).toMatchObject({
+      sourceLanguage: "pt-BR",
+      targetLanguage: "en-US",
+    });
+  });
+
+  it("should ask for the language when it is not sure", async () => {
+    const user = userEvent.setup();
+    const { api, calls, last } = controlledApi();
+    render(<TranslationView api={api} />);
+
+    await user.type(source(), "LGTM{Meta>}{Enter}{/Meta}");
+
+    expect(calls).toHaveLength(0);
+    expect(
+      screen.getByText("Choose the language of your text to translate it."),
+    ).toBeInTheDocument();
+    await user.click(control(/From/));
+    await user.click(screen.getByRole("option", { name: "Portuguese" }));
+    await press(user, "Translate");
+    expect(last().request.sourceLanguage).toBe("pt-BR");
+  });
+
+  it("should suggest Improve for text in the target language and not switch alone", async () => {
+    const user = userEvent.setup();
+    const { api, calls, last } = controlledApi();
+    render(<TranslationView api={api} />);
+
+    await user.type(source(), "this is already done{Meta>}{Enter}{/Meta}");
+
+    expect(calls).toHaveLength(0);
+    expect(
+      screen.getByText(/already looks like English \(US\)/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Translate" })).toBeDisabled();
+    screen.getByRole("button", { name: "Improve" }).focus();
+    await user.keyboard("{Enter}");
+    expect(last().request.operation).toBe("improve");
+    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+    await finish(last(), "this is done");
+    expect(screen.getByRole("button", { name: "Improve" })).toHaveFocus();
+    expect(screen.getByRole("deletion")).toHaveTextContent("already");
+  });
+
+  it("should improve from Translate and still translate next", async () => {
+    const user = userEvent.setup();
+    const { api, calls, last } = controlledApi();
+    render(<TranslationView api={api} />);
+    expect(screen.getByRole("button", { name: "Improve" })).toBeDisabled();
+
+    await user.type(source(), "você viu isso?");
+    await press(user, "Improve");
+    await finish(last(), "Você viu isso?");
+    await press(user, "Translate");
+
+    expect(calls.map(({ request }) => request.operation)).toEqual([
+      "improve",
+      "translate",
+    ]);
+  });
+
+  it("should swap the languages and keep the text", async () => {
+    const user = userEvent.setup();
+    const { api, last } = controlledApi();
+    render(<TranslationView api={api} />);
+    await user.type(source(), "this is already done");
+
+    await press(user, "Swap languages");
+
+    expect(control(/From/)).toHaveTextContent("English (US)");
+    expect(control(/To$/)).toHaveTextContent("Portuguese");
+    expect(source()).toHaveValue("this is already done");
+    await press(user, "Translate");
+    expect(last().request).toMatchObject({
+      sourceLanguage: "en-US",
+      targetLanguage: "pt-BR",
+    });
+    await press(user, "Swap languages");
+    expect(control(/From/)).toHaveTextContent("Portuguese");
+    expect(control(/To$/)).toHaveTextContent("English (US)");
+  });
+
+  it("should never keep the same language on both sides", async () => {
+    const user = userEvent.setup();
+    const { api } = controlledApi();
+    render(<TranslationView api={api} />);
+
+    await user.click(control(/From/));
+    await user.click(screen.getByRole("option", { name: "English (US)" }));
+    expect(control(/To$/)).toHaveTextContent("Portuguese");
+    await user.click(control(/To$/));
+    await user.click(screen.getByRole("option", { name: "English (US)" }));
+
+    expect(control(/From/)).toHaveTextContent("Portuguese");
+  });
+
+  it("should run Improve without knowing the language", async () => {
+    const user = userEvent.setup();
+    const { api, last } = controlledApi();
+    render(<TranslationView api={api} operation="improve" />);
+
+    await user.type(source(), "LGTM");
+    await press(user, "Improve");
+
+    expect(last().request.sourceLanguage).toBeUndefined();
+    expect(
+      screen.queryByRole("button", { name: /From/ }),
+    ).not.toBeInTheDocument();
+  });
+});
+
+describe("TranslationView clear", () => {
+  it("should clear the text and the result and return to the text box", async () => {
+    const user = userEvent.setup();
+    const { api, last } = controlledApi();
+    render(<TranslationView api={api} />);
+    expect(screen.getByRole("button", { name: "Clear" })).toBeDisabled();
+    await user.type(source(), "Oi");
+    await press(user, "Translate");
+    expect(screen.getByRole("button", { name: "Clear" })).toBeDisabled();
+    await finish(last());
+
+    await press(user, "Clear");
+
+    expect(source()).toHaveValue("");
+    expect(source()).toHaveFocus();
+    expect(output()).toHaveTextContent(/^The result appears here$/);
+  });
+
+  it("should detect the language of the next text again", async () => {
+    const user = userEvent.setup();
+    const { api } = controlledApi();
+    render(<TranslationView api={api} />);
+    await user.type(source(), "LGTM");
+    await user.click(control(/From/));
+    await user.click(screen.getByRole("option", { name: "Portuguese" }));
+
+    await press(user, "Clear");
+    await user.type(source(), "this is already done");
+
+    expect(control(/From/)).toHaveTextContent("English (US) (detected)");
+  });
+});
+
+describe("TranslationView tabs", () => {
+  function Tabs({ api }: { api: TranslationApi }) {
+    const composer = useComposer(neutral);
+    return (
+      <>
+        <OperationSelector
+          value={composer.operation}
+          onChange={composer.chooseOperation}
+        />
+        <View api={api} composer={composer} />
+      </>
+    );
+  }
+
+  async function open(user: User, name: string) {
+    await user.click(screen.getByRole("radio", { name }));
+  }
+
+  it("should bring back the result of each tab", async () => {
+    const user = userEvent.setup();
+    const { api, last } = controlledApi();
+    render(<Tabs api={api} />);
+    await user.type(source(), "I has a question");
+    await press(user, "Improve");
+    await finish(last(), "I have a question");
+
+    await open(user, "Explain");
+    expect(output()).toHaveTextContent(/^The result appears here$/);
+    await press(user, "Explain");
+    await finish(last(), "Uma pergunta");
+    await open(user, "Translate");
+
+    expect(screen.getByRole("insertion")).toHaveTextContent("have");
+    expect(
+      screen.getByRole("button", { name: "Replace text" }),
+    ).toBeInTheDocument();
+    await open(user, "Explain");
+    expect(output()).toHaveTextContent("Uma pergunta");
+  });
+
+  it("should finish in its own tab after the user leaves it", async () => {
+    const user = userEvent.setup();
+    const { api, last } = controlledApi();
+    render(<Tabs api={api} />);
+    await open(user, "Explain");
+    await user.type(source(), "LGTM");
+    await press(user, "Explain");
+
+    await open(user, "Translate");
+    await finish(last(), "Parece bom");
+
+    expect(output()).toHaveTextContent(/^The result appears here$/);
+    await open(user, "Explain");
+    expect(output()).toHaveTextContent("Parece bom");
+  });
+
+  it("should clear every tab", async () => {
+    const user = userEvent.setup();
+    const { api, last } = controlledApi();
+    render(<Tabs api={api} />);
+    await open(user, "Explain");
+    await user.type(source(), "LGTM");
+    await press(user, "Explain");
+    await finish(last(), "Parece bom");
+    await open(user, "Translate");
+
+    await press(user, "Clear");
+    await open(user, "Explain");
+
+    expect(output()).toHaveTextContent(/^The result appears here$/);
+  });
+});
+
+describe("TranslationView changes", () => {
+  async function improve(user: User, text: string, improved: string) {
+    const controlled = controlledApi();
+    render(<TranslationView api={controlled.api} operation="improve" />);
+    await user.type(source(), text);
+    await press(user, "Improve");
+    await finish(controlled.last(), improved);
+    return controlled;
+  }
+
+  it("should mark what Improve changed and copy only the result", async () => {
+    const user = userEvent.setup();
+    const { copied } = await improve(
+      user,
+      "I has a question",
+      "I have a question",
+    );
+
+    expect(screen.getByRole("deletion")).toHaveTextContent("has");
+    expect(screen.getByRole("insertion")).toHaveTextContent("have");
+    await press(user, "Copy");
+    expect(copied).toHaveBeenCalledExactlyOnceWith("I have a question");
+  });
+
+  it("should hide and show the marks from the keyboard", async () => {
+    const user = userEvent.setup();
+    await improve(user, "I has a question", "I have a question");
+
+    screen.getByRole("button", { name: "Hide changes" }).focus();
+    await user.keyboard("{Enter}");
+
+    expect(screen.queryByRole("deletion")).not.toBeInTheDocument();
+    expect(screen.queryByRole("insertion")).not.toBeInTheDocument();
+    expect(output()).toHaveTextContent("I have a question");
+    expect(screen.getByRole("button", { name: "Show changes" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("insertion")).toBeInTheDocument();
+  });
+
+  it("should compare with the text that was sent, not the edited one", async () => {
+    const user = userEvent.setup();
+    await improve(user, "I has it", "I have it");
+
+    await user.clear(source());
+    await user.type(source(), "another text");
+
+    expect(screen.getByRole("deletion")).toHaveTextContent(/^has$/);
+  });
+
+  it("should replace the text and bring it back from the keyboard", async () => {
+    const user = userEvent.setup();
+    await improve(user, "I has a question", "I have a question");
+    await user.type(source(), " now");
+
+    screen.getByRole("button", { name: "Replace text" }).focus();
+    await user.keyboard("{Enter}");
+    expect(source()).toHaveValue("I have a question");
+    expect(screen.getByRole("button", { name: "Undo replace" })).toHaveFocus();
+    await user.keyboard("{Enter}");
+
+    expect(source()).toHaveValue("I has a question now");
+    expect(
+      screen.getByRole("button", { name: "Replace text" }),
+    ).toBeInTheDocument();
+  });
+
+  it("should not undo over text edited after the replacement", async () => {
+    const user = userEvent.setup();
+    await improve(user, "I has a question", "I have a question");
+    await press(user, "Replace text");
+
+    await user.type(source(), " now");
+
+    expect(
+      screen.queryByRole("button", { name: "Undo replace" }),
+    ).not.toBeInTheDocument();
+    expect(source()).toHaveValue("I have a question now");
+  });
+
+  it("should say when there was nothing to change", async () => {
+    const user = userEvent.setup();
+    await improve(user, "I have it", "I have it");
+
+    expect(screen.getByText("Nothing to change")).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Hide changes" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("should not mark a translation", async () => {
+    const user = userEvent.setup();
+    const { api, last } = controlledApi();
+    render(<TranslationView api={api} />);
+    await user.type(source(), "Oi");
+    await press(user, "Translate");
+    await finish(last());
+
+    expect(screen.queryByRole("insertion")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Replace text" }),
+    ).not.toBeInTheDocument();
   });
 });

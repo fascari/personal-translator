@@ -1,0 +1,65 @@
+import { useState } from "react";
+import { otherLanguage } from "./options";
+import type { Language, Operation, Tone } from "./options";
+
+export type SourceChoice = Language | "detect";
+
+/** What a profile sets until the user chooses something else. */
+export interface ComposerDefaults {
+  id: string;
+  defaultOperation: Operation;
+  defaultTone: Tone;
+  targetLanguage: Language;
+}
+
+interface Choices {
+  profileId: string | undefined;
+  operation?: Operation;
+  tone?: Tone;
+  source?: SourceChoice;
+  target?: Language;
+}
+
+export type Composer = ReturnType<typeof useComposer>;
+
+/** Holds the choices of the next request. Another profile brings its own defaults back. */
+export function useComposer(profile: ComposerDefaults | undefined) {
+  const [saved, setChoices] = useState<Choices>({ profileId: profile?.id });
+  const choices =
+    saved.profileId === profile?.id ? saved : { profileId: profile?.id };
+  const source: SourceChoice = choices.source ?? "detect";
+  const target = choices.target ?? profile?.targetLanguage ?? "en-US";
+
+  const change = (next: Omit<Choices, "profileId">) => {
+    setChoices({ ...choices, ...next });
+  };
+
+  return {
+    profileId: profile?.id,
+    operation: choices.operation ?? profile?.defaultOperation ?? "translate",
+    tone: choices.tone ?? profile?.defaultTone ?? "casual",
+    source,
+    target,
+    chooseOperation: (operation: Operation) => {
+      change({ operation });
+    },
+    chooseTone: (tone: Tone) => {
+      change({ tone });
+    },
+    chooseSource: (next: SourceChoice) => {
+      change({
+        source: next,
+        target: next === target ? otherLanguage(next) : target,
+      });
+    },
+    chooseTarget: (next: Language) => {
+      change({
+        source: next === source ? otherLanguage(next) : source,
+        target: next,
+      });
+    },
+    swap: () => {
+      change({ source: target, target: otherLanguage(target) });
+    },
+  };
+}

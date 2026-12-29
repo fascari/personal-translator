@@ -1,13 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage } from "../errorMessage";
 import { TranslationError } from "./api";
-import type { Failure, Translation, TranslationApi } from "./api";
+import type {
+  Failure,
+  Translation,
+  TranslationApi,
+  TranslationRequest,
+} from "./api";
 
 const copiedForMs = 2000;
 
 interface Done {
   kind: "done";
-  source: string;
+  request: TranslationRequest;
   translation: Translation;
 }
 
@@ -44,7 +49,7 @@ function toFailure(error: unknown): Failure {
     kind: error instanceof TranslationError ? error.kind : "other",
     message: errorMessage(
       error,
-      "The translation could not be completed. Try again.",
+      "The request could not be completed. Try again.",
     ),
   };
 }
@@ -101,13 +106,13 @@ export function useTranslation(
   }, [copyOutcome]);
 
   const translate = useCallback(
-    async (source: string) => {
-      if (running.current || source.trim() === "") {
+    async (request: TranslationRequest) => {
+      if (running.current || request.text.trim() === "") {
         return;
       }
-      const request = new AbortController();
-      running.current = request;
-      request.signal.addEventListener("abort", () => {
+      const call = new AbortController();
+      running.current = call;
+      call.signal.addEventListener("abort", () => {
         running.current = null;
         setState(discardPartial);
       });
@@ -120,19 +125,19 @@ export function useTranslation(
       let outcome: TranslationState;
       try {
         const translation = await api.translate(
-          source,
+          request,
           (delta) => {
-            if (!request.signal.aborted) {
+            if (!call.signal.aborted) {
               setState((current) => append(current, delta));
             }
           },
-          request.signal,
+          call.signal,
         );
-        outcome = { kind: "done", source, translation };
+        outcome = { kind: "done", request, translation };
       } catch (error) {
         outcome = { kind: "failed", failure: toFailure(error), sessionChanges };
       }
-      if (!request.signal.aborted) {
+      if (!call.signal.aborted) {
         running.current = null;
         setState(outcome);
         if (outcome.kind === "failed") {
@@ -143,14 +148,13 @@ export function useTranslation(
     [api, onFailure, sessionChanges],
   );
 
-  const regenerate = useCallback(async () => {
-    if (state.kind === "done") {
-      await translate(state.source);
-    }
-  }, [state, translate]);
-
   const cancel = useCallback(() => {
     running.current?.abort();
+  }, []);
+
+  const clear = useCallback(() => {
+    running.current?.abort();
+    setState(empty);
   }, []);
 
   useEffect(() => {
@@ -174,5 +178,5 @@ export function useTranslation(
   const copyState: CopyState =
     copyOutcome?.result === state ? copyOutcome.kind : "idle";
 
-  return { state, copyState, translate, regenerate, cancel, copy };
+  return { state, copyState, translate, cancel, clear, copy };
 }

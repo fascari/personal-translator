@@ -35,7 +35,7 @@ function toTranslation({ text, provider, model }: Translation): Translation {
 }
 
 export const wailsTranslationApi: TranslationApi = {
-  async translate(text, onDelta, signal) {
+  async translate(request, onDelta, signal) {
     const id = nextRequestId();
     const stopListening = Events.On(deltaEvent, (event) => {
       const data: unknown = event.data;
@@ -44,9 +44,11 @@ export const wailsTranslationApi: TranslationApi = {
       }
     });
     try {
-      const result = await TranslationsService.Translate({ id, text }).cancelOn(
-        signal,
-      );
+      const result = await TranslationsService.Translate({
+        ...request,
+        id,
+        sourceLanguage: request.sourceLanguage ?? "",
+      }).cancelOn(signal);
       if (result.failure) {
         const { kind, message } = result.failure;
         throw new TranslationError({ kind: toFailureKind(kind), message });
