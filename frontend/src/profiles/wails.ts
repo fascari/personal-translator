@@ -1,28 +1,18 @@
 import { ProfilesService } from "../../bindings/github.com/fascari/personal-translator/internal/desktop";
 import type { ProfileDTO } from "../../bindings/github.com/fascari/personal-translator/internal/desktop";
-import type { Option } from "../OptionSelect";
 import { onStateChange } from "../stateChanges";
-import { languages, operations, tones } from "../translation/options";
+import { known, languages, operations, tones } from "../translation/options";
 import type { Profile, ProfilesApi } from "./api";
 
-function known<Id extends string>(
-  options: readonly Option<Id>[],
-  value: string,
-): Id {
-  const option = options.find(({ id }) => id === value);
-  if (!option) {
-    throw new Error("The profiles could not be read.");
-  }
-  return option.id;
-}
+const unreadable = "The profiles could not be read.";
 
 function toProfile(dto: ProfileDTO): Profile {
   return {
     ...dto,
-    defaultTone: known(tones, dto.defaultTone),
-    defaultOperation: known(operations, dto.defaultOperation),
-    sourceLanguage: known(languages, dto.sourceLanguage),
-    targetLanguage: known(languages, dto.targetLanguage),
+    defaultTone: known(tones, dto.defaultTone, unreadable),
+    defaultOperation: known(operations, dto.defaultOperation, unreadable),
+    sourceLanguage: known(languages, dto.sourceLanguage, unreadable),
+    targetLanguage: known(languages, dto.targetLanguage, unreadable),
     terms: dto.terms ?? [],
     examples: dto.examples ?? [],
   };

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Button, ListBox, ListBoxItem, Text } from "react-aria-components";
+import { ConfirmDelete } from "../ConfirmDelete";
 import { primaryButton, secondaryButton } from "../translation/buttonStyles";
-import { DeleteProfile } from "./DeleteProfile";
 import { ProfileEditor } from "./ProfileEditor";
 import type { ProfileEditing } from "./useProfileEditing";
 
@@ -121,8 +121,10 @@ export function ProfilesTab({ editing }: { editing: ProfileEditing }) {
         )}
         <div className="flex items-center gap-2">
           {!profile.isBuiltIn && (
-            <DeleteProfile
-              name={profile.name}
+            <ConfirmDelete
+              label="Delete…"
+              title={`Delete “${profile.name}”?`}
+              description="You can't undo this. Export the profile first if you want to keep a copy."
               onDelete={() => {
                 void editing.remove(profile.id).then(() => {
                   newButton.current?.focus();

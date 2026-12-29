@@ -6,17 +6,20 @@ import {
   Modal,
   ModalOverlay,
 } from "react-aria-components";
-import { primaryButton, secondaryButton } from "../translation/buttonStyles";
+import { primaryButton, secondaryButton } from "./translation/buttonStyles";
 
 interface Props {
-  name: string;
+  label: string;
+  title: string;
+  description: string;
   onDelete: () => void;
 }
 
-export function DeleteProfile({ name, onDelete }: Props) {
+/** A button that asks before it deletes. */
+export function ConfirmDelete({ label, title, description, onDelete }: Props) {
   return (
     <DialogTrigger>
-      <Button className={secondaryButton}>Delete…</Button>
+      <Button className={secondaryButton}>{label}</Button>
       <ModalOverlay className="fixed inset-0 z-20 flex items-center justify-center bg-content/30">
         <Modal className="w-80 rounded-lg border border-border bg-surface p-5 shadow-xl">
           <Dialog
@@ -26,12 +29,9 @@ export function DeleteProfile({ name, onDelete }: Props) {
             {({ close }) => (
               <>
                 <Heading slot="title" className="text-base font-semibold">
-                  Delete “{name}”?
+                  {title}
                 </Heading>
-                <p className="text-sm text-content-muted">
-                  You can't undo this. Export the profile first if you want to
-                  keep a copy.
-                </p>
+                <p className="text-sm text-content-muted">{description}</p>
                 <div className="flex justify-end gap-2">
                   <Button onPress={close} className={secondaryButton}>
                     Cancel

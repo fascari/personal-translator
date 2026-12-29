@@ -28,6 +28,19 @@ export function nameOf<Id extends string>(
   return options.find((option) => option.id === id)?.name ?? id;
 }
 
+/** Narrows a value that came from Go, and throws the message when it is not an option. */
+export function known<Id extends string>(
+  options: readonly Option<Id>[],
+  value: string,
+  message: string,
+): Id {
+  const option = options.find(({ id }) => id === value);
+  if (!option) {
+    throw new Error(message);
+  }
+  return option.id;
+}
+
 export function otherLanguage(language: Language): Language {
   return language === "pt-BR" ? "en-US" : "pt-BR";
 }
