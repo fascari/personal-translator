@@ -3,12 +3,16 @@ package settings
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"uuid"
 )
 
 const (
-	hostIDKey = "host_id"
+	hostIDKey      = "host_id"
+	fallbacksKey   = "fallbacks"
+	windowFrameKey = "window_frame"
 )
 
 type (
@@ -110,6 +114,51 @@ func (s Store) ActivateIfNone(ctx context.Context, provider string) error {
 func (s Store) Deactivate(ctx context.Context, provider string) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE settings SET value = '' WHERE key = ? AND value = ?`, activeProviderKey, provider)
 	return err
+}
+
+func (s Store) Fallbacks(ctx context.Context) ([]Fallback, error) {
+	var saved []Fallback
+	if err := s.readDocument(ctx, fallbacksKey, &saved); err != nil && !errors.Is(err, ErrNotSaved) {
+		return nil, err
+	}
+	return saved, nil
+}
+
+func (s Store) SaveFallbacks(ctx context.Context, fallbacks []Fallback) error {
+	return s.saveDocument(ctx, fallbacksKey, fallbacks)
+}
+
+func (s Store) WindowFrame(ctx context.Context) (WindowFrame, error) {
+	var frame WindowFrame
+	err := s.readDocument(ctx, windowFrameKey, &frame)
+	return frame, err
+}
+
+func (s Store) SaveWindowFrame(ctx context.Context, frame WindowFrame) error {
+	return s.saveDocument(ctx, windowFrameKey, frame)
+}
+
+func (s Store) readDocument(ctx context.Context, key string, document any) error {
+	var value string
+	err := s.db.QueryRowContext(ctx, `SELECT value FROM settings WHERE key = ?`, key).Scan(&value)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fmt.Errorf("reading setting %q: %w", key, ErrNotSaved)
+	}
+	if err != nil {
+		return fmt.Errorf("reading setting %q: %w", key, err)
+	}
+	if err := json.Unmarshal([]byte(value), document); err != nil {
+		return fmt.Errorf("decoding setting %q: %w", key, err)
+	}
+	return nil
+}
+
+func (s Store) saveDocument(ctx context.Context, key string, document any) error {
+	value, err := json.Marshal(document)
+	if err != nil {
+		return fmt.Errorf("encoding setting %q: %w", key, err)
+	}
+	return s.save(ctx, key, string(value))
 }
 
 func (s Store) save(ctx context.Context, key string, value string) error {

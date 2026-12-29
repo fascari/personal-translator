@@ -92,25 +92,36 @@ func (c *Client) Stream(ctx context.Context, req ChatRequest, onDelta func(ChatD
 	requested := slices.IndexFunc(models, func(m Model) bool {
 		return m.Name == req.Model
 	})
+	if requested < 0 && req.ExactModel {
+		return ChatResponse{}, fmt.Errorf("asking for model %q: %w", req.Model, ErrModelGone)
+	}
 	if requested >= 0 {
 		model = models[requested]
 	}
 
+	response, err := c.ask(ctx, model, req, onDelta)
+	if err != nil {
+		return ChatResponse{}, AskError{
+			Model: model.Name,
+			Err:   err,
+		}
+	}
+	return response, nil
+}
+
+func (c *Client) ask(ctx context.Context, model Model, req ChatRequest, onDelta func(ChatDelta)) (ChatResponse, error) {
 	body, err := c.openChat(ctx, model, req)
 	if err != nil {
-		return ChatResponse{}, fmt.Errorf("asking %s: %w", model.Name, err)
+		return ChatResponse{}, err
 	}
 	defer func() {
 		_ = body.Close()
 	}()
 	response, err := readChat(body, model, onDelta)
 	if ctx.Err() != nil {
-		return ChatResponse{}, fmt.Errorf("asking %s: %w", model.Name, ctx.Err())
+		return ChatResponse{}, ctx.Err()
 	}
-	if err != nil {
-		return ChatResponse{}, fmt.Errorf("asking %s: %w", model.Name, err)
-	}
-	return response, nil
+	return response, err
 }
 
 func (c *Client) openChat(ctx context.Context, model Model, req ChatRequest) (io.ReadCloser, error) {

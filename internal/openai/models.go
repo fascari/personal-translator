@@ -76,14 +76,14 @@ func (c modelCatalog) list(ctx context.Context, token string) ([]listedModel, er
 	return listed, nil
 }
 
-func chosen(listed []listedModel, slug string) listedModel {
+func chosen(listed []listedModel, slug string) (model listedModel, isListed bool) {
 	i := slices.IndexFunc(listed, func(m listedModel) bool {
 		return m.Slug == slug
 	})
 	if i >= 0 {
-		return listed[i]
+		return listed[i], true
 	}
-	return inexpensive(listed)
+	return inexpensive(listed), false
 }
 
 func inexpensive(listed []listedModel) listedModel {

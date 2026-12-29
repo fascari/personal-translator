@@ -37,6 +37,7 @@ type (
 
 	ResponseRequest struct {
 		Model        string
+		ExactModel   bool
 		Instructions string
 		Input        string
 	}
@@ -125,8 +126,24 @@ func (r *Responses) ask(ctx context.Context, token string, req ResponseRequest, 
 	if err != nil {
 		return Response{}, fmt.Errorf("asking ChatGPT: %w", err)
 	}
-	model := chosen(listed, req.Model)
+	model, isListed := chosen(listed, req.Model)
+	if !isListed && req.ExactModel {
+		return Response{}, fmt.Errorf("asking for model %q: %w", req.Model, ErrModelGone)
+	}
+	response, err := r.generate(ctx, token, newResponseParams(model, req), responseReader{
+		model:   model,
+		onDelta: onDelta,
+	})
+	if err != nil {
+		return Response{}, AskError{
+			Model: model.Slug,
+			Err:   err,
+		}
+	}
+	return response, nil
+}
 
+func (r *Responses) generate(ctx context.Context, token string, params responses.ResponseNewParams, reader responseReader) (Response, error) {
 	var head *http.Response
 	service := responses.NewResponseService(
 		option.WithAPIKey(token),
@@ -135,25 +152,21 @@ func (r *Responses) ask(ctx context.Context, token string, req ResponseRequest, 
 		option.WithMaxRetries(0),
 		option.WithResponseInto(&head),
 	)
-	stream := service.NewStreaming(ctx, newResponseParams(model, req)).WithEventsMode()
+	stream := service.NewStreaming(ctx, params).WithEventsMode()
 	defer func() {
 		_ = stream.Close()
 	}()
 
-	reader := responseReader{
-		model:   model,
-		onDelta: onDelta,
-	}
 	for stream.Next() {
 		event := stream.Current()
 		if event.Type == "response.completed" {
 			return reader.response(event), nil
 		}
 		if err := reader.accept(event, head); err != nil {
-			return Response{}, fmt.Errorf("asking %s: %w", model.Slug, err)
+			return Response{}, err
 		}
 	}
-	return Response{}, fmt.Errorf("asking %s: %w", model.Slug, streamFailure(ctx, head, stream.Err()))
+	return Response{}, streamFailure(ctx, head, stream.Err())
 }
 
 func newResponseParams(model listedModel, req ResponseRequest) responses.ResponseNewParams {

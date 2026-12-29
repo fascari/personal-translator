@@ -272,3 +272,32 @@ func TestClient_Stream_ShouldUseTheChosenModelWhileItIsLocal(t *testing.T) {
 		})
 	}
 }
+
+func TestClient_Stream_ShouldNotReplaceAnExactModel(t *testing.T) {
+	server := newFakeServer()
+	req := chatRequest()
+	req.Model = "model-c:latest"
+	req.ExactModel = true
+
+	_, err := startClient(t, server).Stream(t.Context(), req, ignoreDelta)
+
+	require.ErrorIs(t, err, ErrModelGone)
+	require.Equal(t, []request{
+		{
+			method: http.MethodGet,
+			path:   "/api/tags",
+		},
+	}, server.requests())
+}
+
+func TestClient_Stream_ShouldNameTheDefaultModelThatFailed(t *testing.T) {
+	server := newFakeServer()
+	server.chat = chatError
+
+	_, err := startClient(t, server).Stream(t.Context(), chatRequest(), ignoreDelta)
+
+	require.Equal(t, AskError{
+		Model: "model-a:latest",
+		Err:   ErrFailed,
+	}, err)
+}

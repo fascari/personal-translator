@@ -186,3 +186,15 @@ func TestResponses_Stream_ShouldUseTheChosenModelWhileItIsListed(t *testing.T) {
 		})
 	}
 }
+
+func TestResponses_Stream_ShouldNotReplaceAnExactModel(t *testing.T) {
+	fake := newFakeResponses(t)
+	req := translationRequest()
+	req.Model = "model-retired"
+	req.ExactModel = true
+
+	_, err := fake.client(t).Stream(t.Context(), req, ignoreDelta)
+
+	require.ErrorIs(t, err, ErrModelGone)
+	require.Equal(t, []string{"/v1/models Bearer " + accessToken001}, fake.calls())
+}

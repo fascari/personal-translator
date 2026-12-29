@@ -16,6 +16,7 @@ const (
 type (
 	ChatRequest struct {
 		Model        string
+		ExactModel   bool
 		Instructions string
 		Input        string
 	}

@@ -33,6 +33,7 @@ var (
 	ErrInterrupted            = errors.New("the response stream was interrupted")
 	ErrUnreadableModels       = errors.New("the model list cannot be read")
 	ErrNoModel                = errors.New("no model is available")
+	ErrModelGone              = errors.New("the chosen model is not listed")
 	ErrClientRejected         = errors.New("the registered client was rejected")
 	ErrNotRevoked             = errors.New("the session was not confirmed as revoked")
 
@@ -50,7 +51,24 @@ type (
 		Code      string
 		RequestID string
 	}
+
+	AskError struct {
+		Model string
+		Err   error
+	}
 )
+
+func (e AskError) Error() string {
+	return fmt.Sprintf("asking %s: %v", e.Model, e.Err)
+}
+
+func (e AskError) Unwrap() error {
+	return e.Err
+}
+
+func (e AskError) AskedModel() string {
+	return e.Model
+}
 
 func (e ResponseError) Error() string {
 	return fmt.Sprintf("the server answered %d, code %q, request id %q", e.Status, e.Code, e.RequestID)
