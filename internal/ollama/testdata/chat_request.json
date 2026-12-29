@@ -11,6 +11,7 @@
     }
   ],
   "stream": true,
+  "think": false,
   "truncate": false,
   "shift": false,
   "keep_alive": "10m",

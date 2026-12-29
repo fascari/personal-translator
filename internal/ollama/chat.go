@@ -35,6 +35,7 @@ type (
 		Model     string        `json:"model"`
 		Messages  []chatMessage `json:"messages"`
 		Stream    bool          `json:"stream"`
+		Think     bool          `json:"think"`
 		Truncate  bool          `json:"truncate"`
 		Shift     bool          `json:"shift"`
 		KeepAlive string        `json:"keep_alive"`
@@ -59,8 +60,8 @@ type (
 	}
 )
 
-// newChatBody turns truncation off, because Ollama would otherwise drop the start
-// of a long prompt and translate the rest as if it were the whole text.
+// newChatBody turns truncation off, because Ollama would silently drop the start of a long
+// prompt, and thinking off, because it multiplies the wait for a short translation.
 func newChatBody(model Model, req ChatRequest) chatBody {
 	return chatBody{
 		Model: model.Name,
