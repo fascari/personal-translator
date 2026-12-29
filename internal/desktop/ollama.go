@@ -103,6 +103,7 @@ func (g ollamaGenerator) Generate(ctx context.Context, p translate.Prompt, onDel
 	}
 	response, err := ollama.New(ollama.Options{Host: host}).Stream(ctx, ollama.ChatRequest{
 		Model:        p.Model,
+		ExactModel:   p.ExactModel,
 		Instructions: p.Instructions,
 		Input:        p.Input,
 	}, func(d ollama.ChatDelta) {
@@ -146,6 +147,10 @@ func ollamaFailure(err error) error {
 		{
 			cause: ollama.ErrNoModel,
 			class: translate.ErrNoModel,
+		},
+		{
+			cause: ollama.ErrModelGone,
+			class: translate.ErrModelGone,
 		},
 		{
 			cause: ollama.ErrRequestRejected,

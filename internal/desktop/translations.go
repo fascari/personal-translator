@@ -52,6 +52,8 @@ type (
 		HistoryID     int64 `json:"historyId"`
 		HistoryFailed bool  `json:"historyFailed"`
 
+		OtherFailures []FailedAttemptDTO `json:"otherFailures,omitempty"`
+
 		Cancelled bool                   `json:"cancelled"`
 		Failure   *TranslationFailureDTO `json:"failure,omitempty"`
 	}
@@ -59,6 +61,12 @@ type (
 	TranslationFailureDTO struct {
 		Kind    string `json:"kind"`
 		Message string `json:"message"`
+	}
+
+	FailedAttemptDTO struct {
+		Provider string `json:"provider"`
+		Model    string `json:"model"`
+		Message  string `json:"message"`
 	}
 
 	explainedFailure struct {
@@ -72,6 +80,7 @@ type (
 		Provider  string `json:"provider"`
 		Model     string `json:"model"`
 		Text      string `json:"text"`
+		Attempt   int    `json:"attempt"`
 	}
 
 	TranslationsOptions struct {
@@ -112,7 +121,11 @@ func (s *TranslationsService) Translate(ctx context.Context, req TranslationRequ
 	if err != nil {
 		failure := translationFailure(err)
 		s.logFailure(failure, err)
-		return TranslationDTO{Failure: &failure}
+		done := TranslationDTO{Failure: &failure}
+		if chain, ok := errors.AsType[chainError](err); ok {
+			done.OtherFailures = s.explainAttempts(chain.failed[1:])
+		}
+		return done
 	}
 
 	if s.isDevelopment() {
@@ -122,6 +135,8 @@ func (s *TranslationsService) Translate(ctx context.Context, req TranslationRequ
 		Text:     result.Text,
 		Provider: result.Provider,
 		Model:    result.Model,
+
+		OtherFailures: s.explainAttempts(result.Failed),
 	}
 	done.HistoryID, err = s.saveToHistory(ctx, req, voice, result)
 	if err != nil {
@@ -129,6 +144,20 @@ func (s *TranslationsService) Translate(ctx context.Context, req TranslationRequ
 		done.HistoryFailed = true
 	}
 	return done
+}
+
+func (s *TranslationsService) explainAttempts(attempts []translate.Attempt) []FailedAttemptDTO {
+	var explained []FailedAttemptDTO
+	for _, a := range attempts {
+		failure := translationFailure(a.Err)
+		s.logFailure(failure, a.Err)
+		explained = append(explained, FailedAttemptDTO{
+			Provider: a.Provider,
+			Model:    a.Model,
+			Message:  failure.Message,
+		})
+	}
+	return explained
 }
 
 func (s *TranslationsService) saveToHistory(ctx context.Context, req TranslationRequestDTO, voice string, result translate.Result) (int64, error) {
@@ -170,6 +199,7 @@ func (s *TranslationsService) run(ctx context.Context, req TranslationRequestDTO
 			Provider:  delta.Provider,
 			Model:     delta.Model,
 			Text:      delta.Text,
+			Attempt:   delta.Attempt,
 		})
 	})
 	return result, chosen.Name, err
@@ -250,6 +280,10 @@ func providerFailures() []explainedFailure {
 			cause:   translate.ErrNoModel,
 			kind:    failureNoModel,
 			message: "The provider has no model to translate with.",
+		},
+		{
+			cause:   translate.ErrModelGone,
+			message: "This model is not available anymore.",
 		},
 		{
 			cause:   translate.ErrTextRejected,

@@ -763,7 +763,7 @@ func TestTranslationDeltaDTO_ShouldKeepTheNamesTheFrontendReads(t *testing.T) {
 	})
 
 	require.NoError(t, err)
-	require.JSONEq(t, `{"requestId":"REQ001","provider":"ChatGPT","model":"Model A","text":"RESULT"}`, string(encoded))
+	require.JSONEq(t, `{"requestId":"REQ001","provider":"ChatGPT","model":"Model A","text":"RESULT","attempt":0}`, string(encoded))
 }
 
 func TestTranslationsService_Translate_ShouldSendTheWholeRequestAndProfile(t *testing.T) {

@@ -20,6 +20,7 @@ var (
 type (
 	Prompt struct {
 		Model        string
+		ExactModel   bool
 		Instructions string
 		Input        string
 		LocalOnly    bool

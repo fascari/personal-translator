@@ -15,6 +15,13 @@ type (
 		Provider string
 		Model    string
 		Text     string
+		Attempt  int
+	}
+
+	Attempt struct {
+		Provider string
+		Model    string
+		Err      error
 	}
 
 	Result struct {
@@ -22,6 +29,7 @@ type (
 		Provider     string
 		Model        string
 		PromptTokens int64
+		Failed       []Attempt
 	}
 
 	Translator struct {

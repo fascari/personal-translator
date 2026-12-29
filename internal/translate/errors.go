@@ -11,6 +11,7 @@ var (
 	ErrNotRunning      = errors.New("the provider is not running")
 	ErrNotLocal        = errors.New("the profile allows only local models")
 	ErrNoModel         = errors.New("the provider has no model to use")
+	ErrModelGone       = errors.New("the chosen model is not available")
 	ErrTextRejected    = errors.New("the provider did not accept the text")
 	ErrSignInRequired  = errors.New("the provider needs a sign-in")
 	ErrNotEnabled      = errors.New("the account has not enabled this use")

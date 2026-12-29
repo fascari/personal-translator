@@ -99,6 +99,7 @@ func (s chatGPTSecrets) Fetch(id string) ([]byte, error) {
 func (g chatGPTGenerator) Generate(ctx context.Context, p translate.Prompt, onDelta func(translate.Delta)) (translate.Result, error) {
 	response, err := g.responses.Stream(ctx, openai.ResponseRequest{
 		Model:        p.Model,
+		ExactModel:   p.ExactModel,
 		Instructions: p.Instructions,
 		Input:        p.Input,
 	}, func(d openai.ResponseDelta) {
@@ -167,6 +168,10 @@ func chatGPTFailure(err error) error {
 		{
 			cause: openai.ErrNoModel,
 			class: translate.ErrUnavailable,
+		},
+		{
+			cause: openai.ErrModelGone,
+			class: translate.ErrModelGone,
 		},
 		{
 			cause: openai.ErrUnreadableModels,

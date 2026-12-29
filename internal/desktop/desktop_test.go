@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -20,6 +22,24 @@ import (
 	"github.com/fascari/personal-translator/internal/openai"
 	"github.com/fascari/personal-translator/internal/settings"
 )
+
+func composeWithOllama(t *testing.T, address string) (*application.App, application.Options, *mainWindow) {
+	t.Helper()
+	opts := Options{
+		Assets:     fstest.MapFS{},
+		Logger:     slog.New(slog.DiscardHandler),
+		DataDir:    t.TempDir(),
+		Secrets:    keychaintest.NewMemory(),
+		OllamaHost: address,
+	}
+	app, err := New(t.Context(), opts)
+	require.NoError(t, err)
+	opts.DataDir = t.TempDir()
+	config, window, err := newAppOptions(t.Context(), opts, func() {})
+	require.NoError(t, err)
+	t.Cleanup(config.OnShutdown)
+	return app, config, window
+}
 
 func TestNew_ShouldInstallEditMenuForClipboardAndUndo(t *testing.T) {
 	app, err := New(t.Context(), Options{
@@ -81,7 +101,7 @@ func TestNewMenu_ShouldOpenSettingsWithItsShortcut(t *testing.T) {
 }
 
 func TestNewAppOptions_ShouldStartWithNoProviderChosen(t *testing.T) {
-	config, err := newAppOptions(t.Context(), Options{
+	config, _, err := newAppOptions(t.Context(), Options{
 		Assets:   fstest.MapFS{},
 		Logger:   slog.New(slog.DiscardHandler),
 		DataDir:  t.TempDir(),
@@ -126,7 +146,7 @@ func TestNewAppOptions_ShouldApplyTheHistoryRetentionWhenItStarts(t *testing.T) 
 	}
 	require.NoError(t, db.Close())
 
-	config, err := newAppOptions(t.Context(), Options{
+	config, _, err := newAppOptions(t.Context(), Options{
 		Assets:  fstest.MapFS{},
 		Logger:  slog.New(slog.DiscardHandler),
 		DataDir: dir,
@@ -161,7 +181,7 @@ func TestNewAppOptions_ShouldSendTranslationPiecesToTheWindow(t *testing.T) {
 	app, err := New(t.Context(), opts)
 	require.NoError(t, err)
 	opts.DataDir = t.TempDir()
-	config, err := newAppOptions(t.Context(), opts, func() {})
+	config, _, err := newAppOptions(t.Context(), opts, func() {})
 	require.NoError(t, err)
 	t.Cleanup(config.OnShutdown)
 	svc, ok := config.Services[1].Instance().(*TranslationsService)
@@ -191,19 +211,7 @@ func TestNewAppOptions_ShouldSendTranslationPiecesToTheWindow(t *testing.T) {
 func TestNewAppOptions_ShouldTranslateWithOllamaOnceItIsConnected(t *testing.T) {
 	server := httptest.NewServer(fakeOllamaServer{})
 	t.Cleanup(server.Close)
-	opts := Options{
-		Assets:     fstest.MapFS{},
-		Logger:     slog.New(slog.DiscardHandler),
-		DataDir:    t.TempDir(),
-		Secrets:    keychaintest.NewMemory(),
-		OllamaHost: server.URL,
-	}
-	app, err := New(t.Context(), opts)
-	require.NoError(t, err)
-	opts.DataDir = t.TempDir()
-	config, err := newAppOptions(t.Context(), opts, func() {})
-	require.NoError(t, err)
-	t.Cleanup(config.OnShutdown)
+	app, config, _ := composeWithOllama(t, server.URL)
 	translations, ok := config.Services[1].Instance().(*TranslationsService)
 	require.True(t, ok)
 	local, ok := config.Services[3].Instance().(*OllamaService)
@@ -267,9 +275,74 @@ func TestNewAppOptions_ShouldTranslateWithOllamaOnceItIsConnected(t *testing.T) 
 	}
 }
 
+func TestNewAppOptions_ShouldAnswerWithTheFallbackChosenInSettings(t *testing.T) {
+	var asked atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/chat" && asked.Add(1) == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		fakeOllamaServer{}.ServeHTTP(w, r)
+	}))
+	t.Cleanup(server.Close)
+	_, config, _ := composeWithOllama(t, server.URL)
+	translations, ok := config.Services[1].Instance().(*TranslationsService)
+	require.True(t, ok)
+	local, ok := config.Services[3].Instance().(*OllamaService)
+	require.True(t, ok)
+	fallbacks, ok := config.Services[7].Instance().(*FallbacksService)
+	require.True(t, ok)
+
+	require.NoError(t, local.Connect(t.Context()))
+	require.NoError(t, fallbacks.Save(t.Context(), []FallbackDTO{{
+		Provider: "ollama",
+		Model:    "Model B",
+	}}))
+	got := translations.Translate(t.Context(), translationRequest())
+
+	require.Equal(t, TranslationDTO{
+		Text:     resultText,
+		Provider: "Ollama",
+		Model:    "Model B",
+
+		OtherFailures: []FailedAttemptDTO{
+			{
+				Provider: "Ollama",
+				Model:    "Model A",
+				Message:  "The provider can't be reached right now. Try again in a moment.",
+			},
+		},
+	}, got)
+}
+
+func TestNewAppOptions_ShouldSaveTheWindowBeforeItQuits(t *testing.T) {
+	_, config, window := composeWithOllama(t, "")
+	sidebar, ok := config.Services[8].Instance().(*WindowService)
+	require.True(t, ok)
+	window.native = &fakeWindow{bounds: application.Rect{
+		X:      200,
+		Y:      100,
+		Width:  800,
+		Height: 640,
+	}}
+
+	sidebar.ResizeForSidebar(280)
+	canQuit := config.ShouldQuit()
+	got, err := window.preferences.WindowFrame(t.Context())
+
+	require.True(t, canQuit)
+	require.NoError(t, err)
+	require.Equal(t, settings.WindowFrame{
+		X:      200,
+		Y:      100,
+		Width:  800,
+		Height: 640,
+	}, got)
+}
+
 func TestNewAppOptions_ShouldNeverGiveWailsADebugLog(t *testing.T) {
 	var logs bytes.Buffer
-	config, err := newAppOptions(t.Context(), Options{
+	config, _, err := newAppOptions(t.Context(), Options{
 		Assets:  fstest.MapFS{},
 		Logger:  slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 		DataDir: t.TempDir(),
@@ -289,7 +362,7 @@ func TestNewAppOptions_ShouldNeverGiveWailsADebugLog(t *testing.T) {
 func TestNewAppOptions_ShouldCloseSignInAndDatabaseOnShutdown(t *testing.T) {
 	var logs bytes.Buffer
 	dir := t.TempDir()
-	config, err := newAppOptions(t.Context(), Options{
+	config, _, err := newAppOptions(t.Context(), Options{
 		Assets:  fstest.MapFS{},
 		Logger:  slog.New(slog.NewTextHandler(&logs, nil)),
 		DataDir: dir,

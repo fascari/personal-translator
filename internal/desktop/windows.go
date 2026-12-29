@@ -4,25 +4,11 @@ import (
 	"sync"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
-	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 const (
 	settingsWindow = "settings"
 )
-
-func openMainWindow(app *application.App) {
-	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:  appName,
-		Width:  700,
-		Height: 620,
-		URL:    "/",
-	})
-	// Quits here, because an open Settings window would keep the app running without its main window.
-	window.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) {
-		app.Quit()
-	})
-}
 
 func newSettingsOpener() func() {
 	var mu sync.Mutex
@@ -43,6 +29,16 @@ func newSettingsOpener() func() {
 			MinWidth:  640,
 			MinHeight: 420,
 			URL:       "/#settings",
+			Mac:       nativeLook(),
 		})
+	}
+}
+
+func nativeLook() application.MacWindow {
+	return application.MacWindow{
+		// Shows only in a build with the tag private_mac_apis, because WebKit has no public way to be transparent.
+		Backdrop: application.MacBackdropTranslucent,
+		// Otherwise Esc leaves full screen and never reaches the translation it should cancel.
+		DisableEscapeExitsFullscreen: true,
 	}
 }
