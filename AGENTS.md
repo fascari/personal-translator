@@ -53,7 +53,7 @@ build/              Wails build assets and Taskfiles for macOS
 
 Follow the `go-*` skills and the project's `.golangci.yml`. Tests use testify `require`, multiline table rows and the `TestSubject_ShouldOutcome` naming from `go-testing`. JSON in `testdata`, `.ndjson` included, is formatted with two spaces and one field per line. Only `.sse` keeps each `data:` on one line, because the protocol needs it. Tests that use SQLite in `t.TempDir()` or a loopback fake server (`httptest`) run in the default suite, so `task check` covers migrations and the OAuth checks. Only the real Keychain and live providers go behind `//go:build integration`.
 
-After a change to a prompt template or to the profile schema, the maintainer runs `go test -tags quality -count=1 -v -run QualityPairs ./internal/desktop`. It translates the private pairs in `~/.ai-memory/personal-translator/specs/v1/quality-pairs.md` with `~/.ai-memory/personal-translator/personal-profile.json` and prints input, expected and actual for a manual review. It uses the signed-in ChatGPT account and its plan, and macOS may ask for Keychain access.
+After a change to a prompt template or to the profile schema, the maintainer runs `go test -tags quality -count=1 -v -run QualityPairs ./internal/desktop`. It translates the private pairs in `~/.ai-memory/personal-translator/specs/v1/quality-pairs.md` with `~/.ai-memory/personal-translator/personal-profile.json` and prints input, expected and actual for a manual review. It uses the signed-in ChatGPT account and its plan, and macOS may ask for Keychain access. Set `QUALITY_OLLAMA_MODEL` to an installed model, such as `gemma4:12b`, to run the pairs on Ollama instead. `-run ARefinedPair` translates pair 12 and then refines it twice.
 
 ## Frontend conventions
 
