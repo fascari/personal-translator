@@ -4,6 +4,7 @@ import { wailsHistoryApi } from "./wails";
 
 const service = vi.hoisted(() => ({
   List: vi.fn(),
+  Rate: vi.fn(),
   Delete: vi.fn(),
   Clear: vi.fn(),
 }));
@@ -29,14 +30,20 @@ describe("wailsHistoryApi", () => {
 
   it("should read entries, with or without a known language", async () => {
     service.List.mockResolvedValue({
-      entries: [savedEntry, { ...savedEntry, id: 2, sourceLanguage: "" }],
+      entries: [
+        { ...savedEntry, rating: "liked" },
+        { ...savedEntry, id: 2, sourceLanguage: "" },
+      ],
       hasMore: true,
     });
 
     await expect(
       wailsHistoryApi.list({ search: "oi", before: 9 }),
     ).resolves.toEqual({
-      entries: [savedEntry, { ...savedEntry, id: 2, sourceLanguage: undefined }],
+      entries: [
+        { ...savedEntry, rating: "liked" },
+        { ...savedEntry, id: 2, sourceLanguage: undefined },
+      ],
       hasMore: true,
     });
 
@@ -57,10 +64,12 @@ describe("wailsHistoryApi", () => {
     );
   });
 
-  it("should delete in Go", async () => {
+  it("should rate and delete in Go", async () => {
+    await wailsHistoryApi.rate(7, "disliked");
     await wailsHistoryApi.delete(7);
     await wailsHistoryApi.clear();
 
+    expect(service.Rate).toHaveBeenCalledExactlyOnceWith(7, "disliked");
     expect(service.Delete).toHaveBeenCalledExactlyOnceWith(7);
     expect(service.Clear).toHaveBeenCalledOnce();
   });

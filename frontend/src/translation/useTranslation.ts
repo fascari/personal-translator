@@ -3,6 +3,7 @@ import { errorMessage } from "../errorMessage";
 import { TranslationError } from "./api";
 import type {
   Failure,
+  ShownResult,
   Translation,
   TranslationApi,
   TranslationRequest,
@@ -10,17 +11,25 @@ import type {
 
 const copiedForMs = 2000;
 
-interface Done {
+interface Done extends ShownResult {
   kind: "done";
-  request: Pick<TranslationRequest, "operation" | "text">;
-  translation: Translation;
+}
+
+interface Failed {
+  failure: Failure;
+  sessionChanges: number;
 }
 
 export type TranslationState =
   | { kind: "empty" }
-  | { kind: "streaming"; partial?: Translation; previous?: Done }
+  | {
+      kind: "streaming";
+      isRefining: boolean;
+      partial?: Translation;
+      previous?: Done;
+    }
   | Done
-  | { kind: "failed"; failure: Failure; sessionChanges: number };
+  | ({ kind: "failed" } & Failed);
 
 export type CopyState = "idle" | "copied" | "failed";
 
@@ -58,11 +67,9 @@ const empty: TranslationState = { kind: "empty" };
 
 // A sign-in or another provider can fix what the last one failed at,
 // even while the request that failed was still running.
-function isOutdated(state: TranslationState, sessionChanges: number): boolean {
+function isOutdated(failed: Failed, sessionChanges: number): boolean {
   return (
-    state.kind === "failed" &&
-    state.failure.kind !== "other" &&
-    state.sessionChanges !== sessionChanges
+    failed.failure.kind !== "other" && failed.sessionChanges !== sessionChanges
   );
 }
 
@@ -79,7 +86,7 @@ function useSessionChanges(session: Session): number {
 }
 
 interface Options {
-  onDone?: (() => void) | undefined;
+  onDone?: ((translation: Translation) => void) | undefined;
   onFailure?: (() => void) | undefined;
   session: Session;
 }
@@ -90,7 +97,16 @@ export function useTranslation(
 ) {
   const [latest, setState] = useState<TranslationState>(empty);
   const sessionChanges = useSessionChanges(session);
-  const state = isOutdated(latest, sessionChanges) ? empty : latest;
+  const state =
+    latest.kind === "failed" && isOutdated(latest, sessionChanges)
+      ? empty
+      : latest;
+  // Beside the state, because the result that could not be refined stays there.
+  const [unrefined, setUnrefined] = useState<Failed | null>(null);
+  const refineFailure =
+    unrefined && !isOutdated(unrefined, sessionChanges)
+      ? unrefined.failure
+      : null;
   const [copyOutcome, setCopyOutcome] = useState<CopyOutcome | null>(null);
   const running = useRef<AbortController | null>(null);
 
@@ -106,26 +122,29 @@ export function useTranslation(
     };
   }, [copyOutcome]);
 
+  /** Answers whether there is a new result. */
   const translate = useCallback(
-    async (request: TranslationRequest) => {
+    async (request: TranslationRequest): Promise<boolean> => {
       if (running.current || request.text.trim() === "") {
-        return;
+        return false;
       }
+      const isRefining = request.refinement !== undefined;
       const call = new AbortController();
       running.current = call;
       call.signal.addEventListener("abort", () => {
         running.current = null;
         setState(discardPartial);
       });
+      setUnrefined(null);
       setState((current) =>
         current.kind === "done"
-          ? { kind: "streaming", previous: current }
-          : { kind: "streaming" },
+          ? { kind: "streaming", isRefining, previous: current }
+          : { kind: "streaming", isRefining },
       );
 
-      let outcome: TranslationState;
+      let translation: Translation;
       try {
-        const translation = await api.translate(
+        translation = await api.translate(
           request,
           (delta) => {
             if (!call.signal.aborted) {
@@ -134,19 +153,27 @@ export function useTranslation(
           },
           call.signal,
         );
-        outcome = { kind: "done", request, translation };
       } catch (error) {
-        outcome = { kind: "failed", failure: toFailure(error), sessionChanges };
-      }
-      if (!call.signal.aborted) {
-        running.current = null;
-        setState(outcome);
-        if (outcome.kind === "failed") {
+        if (!call.signal.aborted) {
+          const failed = { failure: toFailure(error), sessionChanges };
+          running.current = null;
+          if (isRefining) {
+            setState(discardPartial);
+            setUnrefined(failed);
+          } else {
+            setState({ kind: "failed", ...failed });
+          }
           onFailure?.();
-        } else {
-          onDone?.();
         }
+        return false;
       }
+      if (call.signal.aborted) {
+        return false;
+      }
+      running.current = null;
+      setState({ kind: "done", request, translation });
+      onDone?.(translation);
+      return true;
     },
     [api, onDone, onFailure, sessionChanges],
   );
@@ -161,8 +188,9 @@ export function useTranslation(
   }, []);
 
   const show = useCallback(
-    (request: Done["request"], translation: Translation) => {
+    ({ request, translation }: ShownResult) => {
       running.current?.abort();
+      setUnrefined(null);
       setState({ kind: "done", request, translation });
     },
     [],
@@ -189,5 +217,14 @@ export function useTranslation(
   const copyState: CopyState =
     copyOutcome?.result === state ? copyOutcome.kind : "idle";
 
-  return { state, copyState, translate, cancel, clear, show, copy };
+  return {
+    state,
+    refineFailure,
+    copyState,
+    translate,
+    cancel,
+    clear,
+    show,
+    copy,
+  };
 }

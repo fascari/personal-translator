@@ -56,6 +56,49 @@ describe("wailsTranslationApi", () => {
     ).resolves.toEqual({ ...result, historyFailed: true });
   });
 
+  it.each([
+    { saved: 7, historyId: 7 },
+    { saved: undefined, historyId: 0 },
+  ])(
+    "should send a refinement of entry $historyId and answer with the new one",
+    async ({ saved, historyId }) => {
+      service.Translate.mockReturnValue(
+        call(Promise.resolve({ ...result, historyId: 8 })),
+      );
+      const change = { previous: "Hey", instruction: "shorter" };
+
+      await expect(
+        wailsTranslationApi.translate(
+          {
+            ...request,
+            refinement: {
+              ...change,
+              ...(saved !== undefined && { historyId: saved }),
+            },
+          },
+          vi.fn(),
+          signal,
+        ),
+      ).resolves.toEqual({ ...result, historyId: 8 });
+
+      expect(service.Translate).toHaveBeenCalledExactlyOnceWith({
+        ...request,
+        id: expect.any(String) as string,
+        refinement: { ...change, historyId },
+      });
+    },
+  );
+
+  it("should not take a result that was not saved for an entry", async () => {
+    service.Translate.mockReturnValue(
+      call(Promise.resolve({ ...result, historyId: 0 })),
+    );
+
+    const got = await wailsTranslationApi.translate(request, vi.fn(), signal);
+
+    expect(got).not.toHaveProperty("historyId");
+  });
+
   it("should pass on only the pieces of its own request", async () => {
     service.Translate.mockImplementation((sent: { id: string }) => {
       const piece = { provider: "ChatGPT", model: "Model A" };

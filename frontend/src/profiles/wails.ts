@@ -40,6 +40,10 @@ export const wailsProfilesApi: ProfilesApi = {
     await ProfilesService.Save(profile);
   },
 
+  async addExample(id, example, replace) {
+    return toProfile(await ProfilesService.AddExample(id, example, replace));
+  },
+
   async delete(id) {
     await ProfilesService.Delete(id);
   },

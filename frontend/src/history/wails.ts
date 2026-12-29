@@ -3,6 +3,7 @@ import { HistoryService } from "../../bindings/github.com/fascari/personal-trans
 import type { HistoryEntryDTO } from "../../bindings/github.com/fascari/personal-translator/internal/desktop";
 import { onStateChange } from "../stateChanges";
 import { known, languages, operations, tones } from "../translation/options";
+import { ratingOptions } from "./api";
 import type { HistoryApi, HistoryEntry } from "./api";
 
 const narrowestWindow = 560;
@@ -18,6 +19,7 @@ function toEntry(dto: HistoryEntryDTO): HistoryEntry {
         ? undefined
         : known(languages, dto.sourceLanguage, unreadable),
     targetLanguage: known(languages, dto.targetLanguage, unreadable),
+    rating: known(ratingOptions, dto.rating, unreadable),
   };
 }
 
@@ -28,6 +30,10 @@ export const wailsHistoryApi: HistoryApi = {
   async list({ search, before = 0 }) {
     const { entries, hasMore } = await HistoryService.List({ search, before });
     return { entries: (entries ?? []).map(toEntry), hasMore };
+  },
+
+  async rate(id, rating) {
+    await HistoryService.Rate(id, rating);
   },
 
   async delete(id) {

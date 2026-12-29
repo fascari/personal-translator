@@ -42,6 +42,12 @@ export interface ProfilesApi {
   create(): Promise<Profile>;
   duplicate(id: string): Promise<Profile>;
   save(profile: Profile): Promise<void>;
+  /** Takes the position to replace, which is needed only when the profile is full. */
+  addExample(
+    id: string,
+    example: Example,
+    replace: number | null,
+  ): Promise<Profile>;
   delete(id: string): Promise<void>;
   /** Answers null when the user closes the file dialog. */
   importFile(): Promise<Profile | null>;

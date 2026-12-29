@@ -81,6 +81,7 @@ export function fakeProfiles(
     create: vi.fn(() => Promise.resolve(anaVoice)),
     duplicate: vi.fn(() => Promise.resolve(anaVoice)),
     save: vi.fn(() => Promise.resolve()),
+    addExample: vi.fn(() => Promise.resolve(anaVoice)),
     delete: vi.fn(() => Promise.resolve()),
     importFile: vi.fn(() => Promise.resolve(null)),
     exportFile: vi.fn(() => Promise.resolve()),
@@ -165,11 +166,13 @@ export const savedEntry: HistoryEntry = {
   model: "Model B",
   source: "The meeting is off",
   result: "A reunião caiu",
+  rating: "",
 };
 
 export function fakeHistory(overrides: Partial<HistoryApi> = {}): HistoryApi {
   return {
     list: vi.fn(() => Promise.resolve({ entries: [], hasMore: false })),
+    rate: vi.fn(() => Promise.resolve()),
     delete: vi.fn(() => Promise.resolve()),
     clear: vi.fn(() => Promise.resolve()),
     onChange: vi.fn(() => () => undefined),

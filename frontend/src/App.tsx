@@ -9,8 +9,11 @@ import { ProviderChoice } from "./connections/ProviderChoice";
 import { useConnections } from "./connections/useConnections";
 import type { ConnectionsState } from "./connections/useConnections";
 import type { HistoryApi } from "./history/api";
+import { AddExample } from "./history/AddExample";
 import { HistoryOffer } from "./history/HistoryOffer";
 import { HistorySidebar } from "./history/HistorySidebar";
+import { ResultRating } from "./history/ResultRating";
+import { useRatings } from "./history/useRatings";
 import type { ModelsApi } from "./models/api";
 import { ModelSelector } from "./models/ModelSelector";
 import { OptionSelect } from "./OptionSelect";
@@ -19,7 +22,12 @@ import { ProfileSelector } from "./profiles/ProfileSelector";
 import { useProfiles } from "./profiles/useProfiles";
 import type { SettingsApi } from "./settings/api";
 import { useSettings } from "./settings/useSettings";
-import type { Failure, TranslationApi } from "./translation/api";
+import type {
+  Failure,
+  ShownResult,
+  Translation,
+  TranslationApi,
+} from "./translation/api";
 import { OperationSelector } from "./translation/OperationSelector";
 import { tones } from "./translation/options";
 import { TranslationView } from "./translation/TranslationView";
@@ -49,9 +57,10 @@ export function App({
   const state = useConnections(connections);
   const { settings: saved, saveHistory } = useSettings(settings);
   const voices = useProfiles(profiles);
-  const composer = useComposer(
-    voices.list?.profiles.find(({ id }) => id === voices.list?.selected),
+  const voice = voices.list?.profiles.find(
+    ({ id }) => id === voices.list?.selected,
   );
+  const composer = useComposer(voice);
   const { active, listing } = state;
   const isChoosing = listing === "loaded" && !active;
   const session = active && `${active.provider} ${String(state.signIns)}`;
@@ -59,9 +68,42 @@ export function App({
   const editor = useRef<TranslationHandle>(null);
   const [showsHistory, setShowsHistory] = useState(false);
   const [completed, setCompleted] = useState(0);
-  const countCompleted = useCallback(() => {
-    setCompleted((current) => current + 1);
-  }, []);
+  const ratings = useRatings(history);
+  const { forget } = ratings;
+  const finish = useCallback(
+    ({ historyId }: Translation) => {
+      setCompleted((current) => current + 1);
+      if (historyId !== undefined) {
+        forget(historyId);
+      }
+    },
+    [forget],
+  );
+  const renderActions = (result: ShownResult) => {
+    const { historyId } = result.translation;
+    if (historyId === undefined) {
+      return null;
+    }
+    const rating = ratings.of(historyId);
+    return (
+      <ResultRating
+        key={historyId}
+        rating={rating}
+        onRate={(next) => ratings.rate(historyId, next)}
+      >
+        {voice && rating === "liked" && (
+          <AddExample
+            key={voice.id}
+            profile={voice}
+            result={result}
+            onAdd={(example, replace) =>
+              voices.addExample(voice.id, example, replace)
+            }
+          />
+        )}
+      </ResultRating>
+    );
+  };
   const isHistoryShown = showsHistory && !isChoosing;
   const wasHistoryShown = useRef(false);
   useEffect(() => {
@@ -104,7 +146,10 @@ export function App({
           api={history}
           revision={completed}
           isSaving={saved?.history === "on"}
-          onOpen={(entry) => editor.current?.open(entry)}
+          onOpen={(entry) => {
+            ratings.learn(entry.id, entry.rating);
+            editor.current?.open(entry);
+          }}
         />
       )}
       <div className="flex min-w-0 flex-1 flex-col">
@@ -171,9 +216,10 @@ export function App({
                 ? null
                 : session && `${session} ${composer.profileId ?? ""}`
             }
-            onDone={countCompleted}
+            onDone={finish}
             onFailure={state.refreshListing}
             renderFailure={(failure) => failureCard(failure, state)}
+            renderActions={renderActions}
           />
         </div>
         {showsPlan && (

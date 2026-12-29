@@ -8,6 +8,7 @@ const service = vi.hoisted(() => ({
   Create: vi.fn(),
   Duplicate: vi.fn(),
   Save: vi.fn(),
+  AddExample: vi.fn(),
   Delete: vi.fn(),
   Import: vi.fn(),
   Export: vi.fn(),
@@ -45,6 +46,20 @@ describe("wailsProfilesApi", () => {
     await expect(wailsProfilesApi.list()).rejects.toThrow(
       "The profiles could not be read.",
     );
+  });
+
+  it("should add an example, with the position it replaces", async () => {
+    const [example] = anaVoice.examples;
+    if (!example) {
+      throw new Error("the voice has no example");
+    }
+    service.AddExample.mockResolvedValue({ ...anaVoice, terms: null });
+
+    await expect(
+      wailsProfilesApi.addExample("A", example, 4),
+    ).resolves.toEqual({ ...anaVoice, terms: [] });
+
+    expect(service.AddExample).toHaveBeenCalledExactlyOnceWith("A", example, 4);
   });
 
   it("should pass each action on to its own method", async () => {

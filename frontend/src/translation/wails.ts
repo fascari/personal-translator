@@ -44,10 +44,14 @@ export const wailsTranslationApi: TranslationApi = {
       }
     });
     try {
+      const { refinement, ...rest } = request;
       const result = await TranslationsService.Translate({
-        ...request,
+        ...rest,
         id,
         sourceLanguage: request.sourceLanguage ?? "",
+        ...(refinement && {
+          refinement: { ...refinement, historyId: refinement.historyId ?? 0 },
+        }),
       }).cancelOn(signal);
       if (result.failure) {
         const { kind, message } = result.failure;
@@ -55,6 +59,7 @@ export const wailsTranslationApi: TranslationApi = {
       }
       return {
         ...toTranslation(result),
+        ...(result.historyId > 0 && { historyId: result.historyId }),
         ...(result.historyFailed && { historyFailed: true }),
       };
     } finally {

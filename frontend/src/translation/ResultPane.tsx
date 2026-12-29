@@ -1,14 +1,17 @@
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { Button } from "react-aria-components";
-import type { Failure, Translation } from "./api";
+import type { Failure, ShownResult, Translation } from "./api";
 import { primaryButton, secondaryButton } from "./buttonStyles";
 import { diffWords } from "./diffWords";
 import type { Change } from "./diffWords";
 import { MarkedText } from "./MarkedText";
+import { RefineBox } from "./RefineBox";
+import type { Operation } from "./options";
 import type { CopyState, TranslationState } from "./useTranslation";
 
 interface ResultPaneProps {
+  operation: Operation;
   state: TranslationState;
   copyState: CopyState;
   onCopy: () => void;
@@ -16,15 +19,24 @@ interface ResultPaneProps {
   isReplaced: boolean;
   onReplace: () => void;
   renderFailure: (failure: Failure) => ReactNode;
+  /** What else can be done with a result, such as rating it. */
+  renderActions: (result: ShownResult) => ReactNode;
+  /** Why the result on screen could not be refined. */
+  refineFailure: Failure | null;
+  onRefine: (instruction: string) => Promise<boolean>;
 }
 
 export function ResultPane({
+  operation,
   state,
   copyState,
   onCopy,
   isReplaced,
   onReplace,
   renderFailure,
+  renderActions,
+  refineFailure,
+  onRefine,
 }: ResultPaneProps) {
   const [showsChanges, setShowsChanges] = useState(true);
   const changes = useMemo(
@@ -34,6 +46,9 @@ export function ResultPane({
         : [],
     [state],
   );
+  const isRefining = state.kind === "streaming" && state.isRefining;
+  const canRefine =
+    operation !== "explain" && (isRefining || state.kind === "done");
   const hasChanges = changes.some(({ kind }) => kind !== "same");
   return (
     <section
@@ -49,7 +64,7 @@ export function ResultPane({
       />
       {state.kind === "done" && (
         <div aria-live="off" className="flex flex-col gap-2">
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button onPress={onCopy} className={primaryButton}>
               {copyState === "copied" ? "Copied" : "Copy"}
               <kbd aria-hidden="true" className="font-sans text-xs opacity-70">
@@ -74,6 +89,7 @@ export function ResultPane({
             {changes.length > 0 && !hasChanges && (
               <p className="text-sm text-content-muted">Nothing to change</p>
             )}
+            {renderActions(state)}
           </div>
           <span role="status" className="sr-only">
             {copyState === "copied" ? "Result copied" : ""}
@@ -88,6 +104,22 @@ export function ResultPane({
               This result could not be saved to the history.
             </p>
           )}
+        </div>
+      )}
+      {canRefine && (
+        <div aria-live="off" className="flex flex-col gap-2">
+          {refineFailure && (
+            <FailureNotice failure={refineFailure} render={renderFailure} />
+          )}
+          <RefineBox
+            key={operation}
+            isRunning={isRefining}
+            onRefine={onRefine}
+          />
+        </div>
+      )}
+      {state.kind === "done" && (
+        <div aria-live="off">
           <Producer translation={state.translation} />
         </div>
       )}
@@ -123,16 +155,27 @@ function Content({ state, renderFailure, changes }: ContentProps) {
       );
     case "failed":
       return (
-        renderFailure(state.failure) ?? (
-          <p
-            role="alert"
-            className="rounded-lg border border-border bg-surface-muted p-3 text-sm"
-          >
-            {state.failure.message}
-          </p>
-        )
+        <FailureNotice failure={state.failure} render={renderFailure} />
       );
   }
+}
+
+interface FailureNoticeProps {
+  failure: Failure;
+  render: (failure: Failure) => ReactNode;
+}
+
+function FailureNotice({ failure, render }: FailureNoticeProps) {
+  return (
+    render(failure) ?? (
+      <p
+        role="alert"
+        className="rounded-lg border border-border bg-surface-muted p-3 text-sm"
+      >
+        {failure.message}
+      </p>
+    )
+  );
 }
 
 function ResultText({ children }: { children: ReactNode }) {

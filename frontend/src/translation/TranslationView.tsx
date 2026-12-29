@@ -3,6 +3,7 @@ import type { ReactNode, Ref } from "react";
 import type {
   Failure,
   SavedResult,
+  ShownResult,
   Translation,
   TranslationApi,
 } from "./api";
@@ -50,10 +51,11 @@ interface TranslationViewProps {
   composer: Composer;
   /** The provider session in use: undefined while unknown, null when there is none. */
   session?: string | null | undefined;
-  onDone?: () => void;
+  onDone?: (translation: Translation) => void;
   onFailure?: () => void;
   /** Returns null for a failure that only needs its message. */
   renderFailure?: (failure: Failure) => ReactNode;
+  renderActions?: (result: ShownResult) => ReactNode;
 }
 
 export function TranslationView({
@@ -64,6 +66,7 @@ export function TranslationView({
   onDone,
   onFailure,
   renderFailure = () => null,
+  renderActions = () => null,
 }: TranslationViewProps) {
   const [source, setSource] = useState("");
   const [replacement, setReplacement] = useState<Replacement | null>(null);
@@ -76,16 +79,17 @@ export function TranslationView({
   };
   useImperativeHandle(ref, () => ({
     open: (saved) => {
-      const { operation: opened, source: text, result, provider, model } = saved;
+      const { id, source: text, result, provider, model, ...choices } = saved;
       composer.restore(saved);
       setSource(text);
-      tabs[opened].show(
-        { operation: opened, text },
-        { text: result, provider, model },
-      );
+      tabs[saved.operation].show({
+        request: { ...choices, text },
+        translation: { text: result, provider, model, historyId: id },
+      });
     },
   }));
-  const { state, copyState, translate, cancel, copy } = tabs[operation];
+  const { state, refineFailure, copyState, translate, cancel, copy } =
+    tabs[operation];
   const detected = detectLanguage(source);
   const spoken = composer.source === "detect" ? detected : composer.source;
   const hasText = source.trim() !== "";
@@ -107,6 +111,27 @@ export function TranslationView({
         text: source,
       });
     }
+  };
+
+  const refine = async (instruction: string) => {
+    if (state.kind !== "done" || profileId === undefined) {
+      return false;
+    }
+    const { request, translation } = state;
+    const { historyId } = translation;
+    return translate({
+      operation: request.operation,
+      sourceLanguage: request.sourceLanguage,
+      targetLanguage: request.targetLanguage,
+      text: request.text,
+      tone,
+      profileId,
+      refinement: {
+        previous: translation.text,
+        instruction,
+        ...(historyId !== undefined && { historyId }),
+      },
+    });
   };
 
   const undoable =
@@ -181,15 +206,22 @@ export function TranslationView({
           Object.values(tabs).some((tab) => tab.state.kind !== "empty")
         }
         languageProblem={languageProblem}
-        hasResult={state.kind === "done"}
+        hasResult={
+          state.kind === "done" ||
+          (state.kind === "streaming" && state.isRefining)
+        }
       />
       <ResultPane
+        operation={operation}
         state={state}
         copyState={copyState}
         renderFailure={renderFailure}
         onCopy={() => void copy()}
         isReplaced={undoable !== null}
         onReplace={toggleReplacement}
+        renderActions={renderActions}
+        refineFailure={refineFailure}
+        onRefine={refine}
       />
     </div>
   );

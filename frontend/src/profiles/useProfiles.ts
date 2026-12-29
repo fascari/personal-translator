@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage } from "../errorMessage";
-import type { Profile, ProfileList, ProfilesApi } from "./api";
+import type { Example, Profile, ProfileList, ProfilesApi } from "./api";
 
 export type ProfilesState = ReturnType<typeof useProfiles>;
 
@@ -67,5 +67,13 @@ export function useProfiles(api: ProfilesApi) {
     }
   };
 
-  return { list, failure, reload, show, choose };
+  const addExample = async (
+    id: string,
+    example: Example,
+    replace: number | null,
+  ) => {
+    show(await api.addExample(id, example, replace));
+  };
+
+  return { list, failure, reload, show, choose, addExample };
 }
