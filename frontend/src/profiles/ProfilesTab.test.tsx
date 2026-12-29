@@ -113,6 +113,93 @@ describe("ProfilesTab", () => {
     ).toBeInTheDocument();
   });
 
+  describe("when the main window adds an example during an edit", () => {
+    const added = { source: "Tô atrasado", result: "Running late" };
+
+    async function openShared(user: User) {
+      let stored = anaVoice;
+      const listeners: (() => void)[] = [];
+      const save = vi.fn((saved: Profile) => {
+        stored = saved;
+        return Promise.resolve();
+      });
+      await openAna(
+        user,
+        fakeProfiles({
+          list: () =>
+            Promise.resolve({
+              profiles: [neutral, stored],
+              selected: neutral.id,
+            }),
+          save,
+          onChange: (listener) => {
+            listeners.push(listener);
+            return () => undefined;
+          },
+        }),
+      );
+      const addElsewhere = async () => {
+        stored = { ...stored, examples: [...stored.examples, added] };
+        await act(() => {
+          listeners.forEach((listener) => {
+            listener();
+          });
+          return Promise.resolve();
+        });
+        await screen.findByDisplayValue(added.source);
+      };
+      return { save, addElsewhere };
+    }
+
+    it("should save the edited field and keep the new example", async () => {
+      const user = userEvent.setup();
+      const { save, addElsewhere } = await openShared(user);
+      await user.type(field("Audience"), "My");
+
+      await addElsewhere();
+      await user.type(field("Audience"), " team");
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(save).toHaveBeenCalledExactlyOnceWith({
+        ...anaVoice,
+        audience: "My team",
+        examples: [...anaVoice.examples, added],
+      });
+    });
+
+    it("should keep both when the examples were being edited too", async () => {
+      const user = userEvent.setup();
+      const { save, addElsewhere } = await openShared(user);
+      await user.type(field("Example 1, Your translation"), "!");
+
+      await addElsewhere();
+      await user.type(field("Example 1, Your translation"), "!");
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(save).toHaveBeenCalledExactlyOnceWith({
+        ...anaVoice,
+        examples: [{ source: "Bora almoçar?", result: "Lunch?!!" }, added],
+      });
+    });
+
+    it("should let the user remove the new example", async () => {
+      const user = userEvent.setup();
+      const { save, addElsewhere } = await openShared(user);
+      await user.type(field("Example 1, Your translation"), "!");
+      await addElsewhere();
+
+      await user.click(
+        screen.getByRole("button", { name: "Remove Example 2" }),
+      );
+      await user.click(screen.getByRole("button", { name: "Save" }));
+
+      expect(save).toHaveBeenCalledExactlyOnceWith({
+        ...anaVoice,
+        examples: [{ source: "Bora almoçar?", result: "Lunch?!" }],
+      });
+    });
+  });
+
   it("should keep what is not saved while looking elsewhere", async () => {
     const user = userEvent.setup();
     await openAna(user, storedProfiles());
