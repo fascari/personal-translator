@@ -4,6 +4,8 @@ import { describe, expect, it, vi } from "vitest";
 import {
   anaVoice,
   fakeConnections,
+  fakeFallbacks,
+  fakeModels,
   fakeHistory,
   fakeProfiles,
   fakeSettings,
@@ -39,7 +41,9 @@ function storedProfiles(overrides: Partial<ProfilesApi> = {}) {
 
 async function openProfiles(user: User, api: ProfilesApi) {
   render(
-    <SettingsView history={fakeHistory()}
+    <SettingsView
+      fallbacks={fakeFallbacks()}
+      models={fakeModels()} history={fakeHistory()}
       api={fakeSettings()}
       connections={fakeConnections()}
       profiles={api}
@@ -488,7 +492,9 @@ describe("ProfilesTab", () => {
       .mockRejectedValueOnce(new Error("The profiles could not be read."))
       .mockResolvedValue({ profiles: [neutral], selected: neutral.id });
     render(
-      <SettingsView history={fakeHistory()}
+      <SettingsView
+      fallbacks={fakeFallbacks()}
+      models={fakeModels()} history={fakeHistory()}
         api={fakeSettings()}
         connections={fakeConnections()}
         profiles={fakeProfiles({ list })}

@@ -5,6 +5,8 @@ vars:
   BIN_DIR: "bin"
   VITE_PORT: '{{.WAILS_VITE_PORT | default 9245}}'
   GOOS: '{{.GOOS | default OS}}'
+  # The translucent window needs it, because WebKit has no public way to be transparent.
+  EXTRA_TAGS: '{{.EXTRA_TAGS | default "private_mac_apis"}}'
 
 env:
   # Go 1.27 needs macOS 13. Without this the C toolchain links at its own

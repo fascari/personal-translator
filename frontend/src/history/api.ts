@@ -36,6 +36,6 @@ export interface HistoryApi {
   delete(id: number): Promise<void>;
   clear(): Promise<void>;
   onChange(listener: () => void): () => void;
-  /** Makes room for the history beside the text, or takes it back when negative. */
-  widenWindow(by: number): Promise<void>;
+  /** Makes room for a sidebar of this width, or takes it back with 0. */
+  setSidebarWidth(width: number): Promise<void>;
 }

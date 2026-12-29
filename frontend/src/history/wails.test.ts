@@ -9,18 +9,13 @@ const service = vi.hoisted(() => ({
   Clear: vi.fn(),
 }));
 const appWindow = vi.hoisted(() => ({
-  IsFullscreen: vi.fn(),
-  Size: vi.fn(),
-  SetSize: vi.fn(),
+  ResizeForSidebar: vi.fn(),
 }));
 
-vi.mock("@wailsio/runtime", () => ({
-  Events: { On: vi.fn() },
-  Window: appWindow,
-}));
+vi.mock("@wailsio/runtime", () => ({ Events: { On: vi.fn() } }));
 vi.mock(
   "../../bindings/github.com/fascari/personal-translator/internal/desktop",
-  () => ({ HistoryService: service }),
+  () => ({ HistoryService: service, WindowService: appWindow }),
 );
 
 describe("wailsHistoryApi", () => {
@@ -74,19 +69,9 @@ describe("wailsHistoryApi", () => {
     expect(service.Clear).toHaveBeenCalledOnce();
   });
 
-  it("should widen once and take back only what it added", async () => {
-    appWindow.IsFullscreen.mockResolvedValue(true);
-    appWindow.Size.mockResolvedValue({ width: 700, height: 620 });
-    await wailsHistoryApi.widenWindow(280);
-    appWindow.IsFullscreen.mockResolvedValue(false);
-    await wailsHistoryApi.widenWindow(-280);
-    expect(appWindow.SetSize).not.toHaveBeenCalled();
+  it("should make room for the sidebar in Go", async () => {
+    await wailsHistoryApi.setSidebarWidth(280);
 
-    await wailsHistoryApi.widenWindow(280);
-    expect(appWindow.SetSize).toHaveBeenLastCalledWith(980, 620);
-
-    await wailsHistoryApi.widenWindow(-280);
-    expect(appWindow.SetSize).toHaveBeenLastCalledWith(560, 620);
-    expect(appWindow.SetSize).toHaveBeenCalledTimes(2);
+    expect(appWindow.ResizeForSidebar).toHaveBeenCalledExactlyOnceWith(280);
   });
 });

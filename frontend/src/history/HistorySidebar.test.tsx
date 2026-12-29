@@ -41,10 +41,10 @@ function fakeEntries() {
       entries = [];
       return Promise.resolve();
     }),
-    widenWindow: vi.fn(() => Promise.resolve()),
+    setSidebarWidth: vi.fn(() => Promise.resolve()),
   };
-  const { list, remove, clear, widenWindow } = calls;
-  const api = fakeHistory({ list, delete: remove, clear, widenWindow });
+  const { list, remove, clear, setSidebarWidth } = calls;
+  const api = fakeHistory({ list, delete: remove, clear, setSidebarWidth });
   return { api, ...calls };
 }
 
@@ -90,11 +90,11 @@ describe("HistorySidebar", () => {
     const { api: history, ...calls } = fakeEntries();
     const user = renderApp({ history });
     await openHistory(user);
-    expect(calls.widenWindow).toHaveBeenLastCalledWith(280);
+    expect(calls.setSidebarWidth).toHaveBeenLastCalledWith(280);
 
     await user.click(screen.getByRole("button", { name: "History" }));
 
-    expect(calls.widenWindow).toHaveBeenLastCalledWith(-280);
+    expect(calls.setSidebarWidth).toHaveBeenLastCalledWith(0);
     expect(
       screen.queryByRole("complementary", { name: "History" }),
     ).not.toBeInTheDocument();

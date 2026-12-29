@@ -106,14 +106,16 @@ export function App({
   };
   const isHistoryShown = showsHistory && !isChoosing;
   const wasHistoryShown = useRef(false);
+  const resizing = useRef(Promise.resolve());
   useEffect(() => {
     if (wasHistoryShown.current === isHistoryShown) {
       return;
     }
     wasHistoryShown.current = isHistoryShown;
-    // The history still fits in a window that could not grow.
-    history
-      .widenWindow(isHistoryShown ? sidebarWidth : -sidebarWidth)
+    // One at a time, because two calls to Go can arrive in the other order.
+    resizing.current = resizing.current
+      .then(() => history.setSidebarWidth(isHistoryShown ? sidebarWidth : 0))
+      // The history still fits in a window that could not grow.
       .catch(() => undefined);
   }, [history, isHistoryShown]);
   const focusSource = () => {

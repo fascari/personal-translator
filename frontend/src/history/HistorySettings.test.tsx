@@ -3,6 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import {
   fakeConnections,
+  fakeFallbacks,
+  fakeModels,
   fakeHistory,
   fakeProfiles,
   fakeSettings,
@@ -32,6 +34,8 @@ function renderSettings(overrides: Partial<SettingsApi> = {}) {
   });
   render(
     <SettingsView
+      fallbacks={fakeFallbacks()}
+      models={fakeModels()}
       api={settings}
       connections={fakeConnections()}
       history={history}

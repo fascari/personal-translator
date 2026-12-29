@@ -1,5 +1,6 @@
 import { vi } from "vitest";
 import type { Connection, ConnectionsApi } from "./connections/api";
+import type { FallbacksApi } from "./fallbacks/api";
 import type { HistoryApi, HistoryEntry } from "./history/api";
 import type { ModelList, ModelsApi } from "./models/api";
 import type { Profile, ProfileList, ProfilesApi } from "./profiles/api";
@@ -98,6 +99,17 @@ export function fakeModels(overrides: Partial<ModelsApi> = {}): ModelsApi {
   };
 }
 
+export function fakeFallbacks(
+  overrides: Partial<FallbacksApi> = {},
+): FallbacksApi {
+  return {
+    list: vi.fn(() => Promise.resolve([])),
+    save: vi.fn(() => Promise.resolve()),
+    onChange: vi.fn(() => () => undefined),
+    ...overrides,
+  };
+}
+
 export function inactive(connection: Connection): Connection {
   return { ...connection, active: false };
 }
@@ -176,7 +188,7 @@ export function fakeHistory(overrides: Partial<HistoryApi> = {}): HistoryApi {
     delete: vi.fn(() => Promise.resolve()),
     clear: vi.fn(() => Promise.resolve()),
     onChange: vi.fn(() => () => undefined),
-    widenWindow: vi.fn(() => Promise.resolve()),
+    setSidebarWidth: vi.fn(() => Promise.resolve()),
     ...overrides,
   };
 }

@@ -13,6 +13,8 @@ macOS asks for the Keychain password after each rebuild of an ad-hoc signed app.
 
 Set `SIGN_IDENTITY` to choose another identity, or to `-` for the ad-hoc signature. `task package` always signs ad-hoc, because the certificate carries the developer's email address.
 
+`Taskfile.yml` builds with the tag `private_mac_apis`, which Wails needs to make the webview transparent. Without the tag, as in a plain `go build`, everything works but the window is opaque.
+
 Pin every dependency to an exact version, in `go.mod` (Wails stays on exactly 3.1.0, no nightlies) and in `frontend/package.json` (`@wailsio/runtime` stays on 3.1.0, Tailwind on 4.3.x). `frontend/pnpm-workspace.yaml` refuses packages published in the last seven days. Do not add an exclusion to get around it.
 
 ## Commands
@@ -36,10 +38,10 @@ internal/profile/   voice profiles: the versioned JSON document, embedded built-
 internal/openai/    Sign in with ChatGPT: the flow, loopback callback, ID token checks, accounts, token refresh, sign-out. Model list and Responses streaming
 internal/ollama/    Ollama over its native API: address rules, detection, local models, chat streaming
 internal/history/   opt-in history of results: saving only while it is on, ratings, full-text search, retention, erasing from disk
-internal/routing/   billing policy: which billing classes a request may use
+internal/routing/   billing policy, which failures allow a fallback, and walking the fallback chain
 internal/connection/ provider-agnostic connections table, with the model chosen for each
 internal/database/  app.db: WAL, 0600, embedded SQL migrations run by goose
-internal/settings/  key-value settings: the host ID, the local user's name, the Ollama address, the active provider, the active profile, whether to save history and for how long
+internal/settings/  key-value settings: the host ID, the local user's name, the Ollama address, the active provider, the active profile, whether to save history and for how long, the fallback list, the frame of the main window
 internal/keychain/  macOS Keychain store, and keychaintest for an in-memory one
 frontend/           React, TypeScript and Tailwind
 build/              Wails build assets and Taskfiles for macOS
@@ -73,7 +75,7 @@ After a change to a prompt template or to the profile schema, the maintainer run
 - Never log source text, results, tokens or `id_token_hint`. Never put them in an error message or a file. Tokens never go to the frontend, and a result goes there only as the answer to its own request.
 - The history is the one exception for source text and results. While the user has it on, they are stored in `app.db` and shown again in the History view. They are never logged or sent anywhere, and deleting an entry also erases its text from the file.
 - Diagnostics keep the HTTP status, the error code and `x-request-id`, only in memory or in development logs.
-- No telemetry and no analytics. Text reaches a provider only after an explicit user action. A profile marked local-only reaches only Ollama on this Mac, and any other provider is refused before a request. Background calls are allowed only for a connection the user already made, such as token refresh, model lists and Ollama version detection.
+- No telemetry and no analytics. Text reaches a provider only after an explicit user action. A profile marked local-only reaches only Ollama on this Mac, and any other provider is refused before a request. After a failure, text also goes to the next providers of the fallback list, which starts empty and only the user fills. Background calls are allowed only for a connection the user already made, such as token refresh, model lists and Ollama version detection.
 - Credentials live only in the macOS Keychain. Everything else the app stores is in SQLite under `os.UserConfigDir()/PersonalTranslator/`.
 
 ## Verify recipe

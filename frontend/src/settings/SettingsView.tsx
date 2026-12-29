@@ -13,8 +13,11 @@ import type { ConnectionsApi } from "../connections/api";
 import { providerName } from "../connections/providerName";
 import { useConnections } from "../connections/useConnections";
 import type { ConnectionsState } from "../connections/useConnections";
+import type { FallbacksApi } from "../fallbacks/api";
+import { FallbackList } from "../fallbacks/FallbackList";
 import type { HistoryApi } from "../history/api";
 import { HistorySettings } from "../history/HistorySettings";
+import type { ModelsApi } from "../models/api";
 import type { ProfilesApi } from "../profiles/api";
 import { ProfilesTab } from "../profiles/ProfilesTab";
 import { useProfileEditing } from "../profiles/useProfileEditing";
@@ -26,14 +29,23 @@ import { useSettings } from "./useSettings";
 interface Props {
   api: SettingsApi;
   connections: ConnectionsApi;
+  fallbacks: FallbacksApi;
   history: HistoryApi;
+  models: ModelsApi;
   profiles: ProfilesApi;
 }
 
 const tab =
   "cursor-default rounded-md px-3 py-1 text-sm outline-none data-[focus-visible]:ring-2 data-[focus-visible]:ring-accent data-[selected]:bg-surface-muted data-[selected]:font-medium";
 
-export function SettingsView({ api, connections, history, profiles }: Props) {
+export function SettingsView({
+  api,
+  connections,
+  fallbacks,
+  history,
+  models,
+  profiles,
+}: Props) {
   const saved = useSettings(api);
   const { settings, hasFailed, reload } = saved;
   const state = useConnections(connections);
@@ -70,7 +82,10 @@ export function SettingsView({ api, connections, history, profiles }: Props) {
             Profiles
           </Tab>
         </TabList>
-        <TabPanel id="general" className="flex flex-col gap-5 outline-none">
+        <TabPanel
+          id="general"
+          className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-1 outline-none"
+        >
           <SavedField
             label="Your name"
             value={settings.displayName}
@@ -85,9 +100,14 @@ export function SettingsView({ api, connections, history, profiles }: Props) {
         </TabPanel>
         <TabPanel
           id="connections"
-          className="flex flex-col gap-5 outline-none"
+          className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-1 outline-none"
         >
           <ActiveProvider state={state} />
+          <FallbackList
+            api={fallbacks}
+            models={models}
+            connections={state.connections}
+          />
           <SavedField
             label="Ollama address"
             value={settings.ollamaAddress}

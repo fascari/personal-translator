@@ -31,7 +31,7 @@ export function ChatGPTWelcome({ isOpen, onDismiss }: Props) {
             // eslint-disable-next-line jsx-a11y/no-autofocus -- the dialog has one action, so focus goes there when it opens
             autoFocus
             onPress={onDismiss}
-            className="self-end rounded-md bg-accent px-4 py-1.5 text-sm font-medium text-surface outline-none data-[focus-visible]:ring-2 data-[focus-visible]:ring-content data-[hovered]:opacity-90 data-[pressed]:opacity-80"
+            className="self-end rounded-md bg-accent px-4 py-1.5 text-sm font-medium text-on-accent outline-none data-[focus-visible]:ring-2 data-[focus-visible]:ring-content data-[hovered]:opacity-90 data-[pressed]:opacity-80"
           >
             Got it
           </Button>

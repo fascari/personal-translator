@@ -4,7 +4,9 @@ import { describe, expect, it, vi } from "vitest";
 import {
   ana,
   fakeConnections,
+  fakeFallbacks,
   fakeHistory,
+  fakeModels,
   fakeProfiles,
   fakeSettings,
   inactive,
@@ -26,7 +28,10 @@ describe("SettingsView", () => {
       Promise.resolve({ ...savedSettings, displayName }),
     );
     render(
-      <SettingsView history={fakeHistory()}
+      <SettingsView
+        fallbacks={fakeFallbacks()}
+        models={fakeModels()}
+        history={fakeHistory()}
         profiles={fakeProfiles()}
         api={fakeSettings({ saveDisplayName: save })}
         connections={fakeConnections()}
@@ -61,7 +66,10 @@ describe("SettingsView", () => {
       }),
     );
     render(
-      <SettingsView history={fakeHistory()}
+      <SettingsView
+        fallbacks={fakeFallbacks()}
+        models={fakeModels()}
+        history={fakeHistory()}
         profiles={fakeProfiles()}
         api={fakeSettings({ saveOllamaAddress: save })}
         connections={fakeConnections()}
@@ -70,6 +78,9 @@ describe("SettingsView", () => {
     await openConnections(user);
     const address = screen.getByRole("textbox", { name: "Ollama address" });
     expect(address).not.toHaveAccessibleDescription();
+    expect(
+      screen.getByRole("region", { name: "If it can't answer, try" }),
+    ).toBeVisible();
 
     await user.clear(address);
     await user.type(address, "192.168.1.5");
@@ -87,7 +98,10 @@ describe("SettingsView", () => {
   it("should keep a refused address on screen with the reason", async () => {
     const user = userEvent.setup();
     render(
-      <SettingsView history={fakeHistory()}
+      <SettingsView
+        fallbacks={fakeFallbacks()}
+        models={fakeModels()}
+        history={fakeHistory()}
         profiles={fakeProfiles()}
         api={fakeSettings({
           saveOllamaAddress: () =>
@@ -119,7 +133,10 @@ describe("SettingsView", () => {
       return Promise.resolve();
     });
     render(
-      <SettingsView history={fakeHistory()}
+      <SettingsView
+        fallbacks={fakeFallbacks()}
+        models={fakeModels()}
+        history={fakeHistory()}
         profiles={fakeProfiles()}
         api={fakeSettings()}
         connections={fakeConnections({
@@ -143,7 +160,10 @@ describe("SettingsView", () => {
   it("should send the user to the main window when nothing is connected", async () => {
     const user = userEvent.setup();
     render(
-      <SettingsView history={fakeHistory()} profiles={fakeProfiles()} api={fakeSettings()} connections={fakeConnections()} />,
+      <SettingsView
+        fallbacks={fakeFallbacks()}
+        models={fakeModels()}
+        history={fakeHistory()} profiles={fakeProfiles()} api={fakeSettings()} connections={fakeConnections()} />,
     );
     await openConnections(user);
 
@@ -160,7 +180,10 @@ describe("SettingsView", () => {
       .mockRejectedValueOnce(new Error("locked"))
       .mockResolvedValue(savedSettings);
     render(
-      <SettingsView history={fakeHistory()}
+      <SettingsView
+        fallbacks={fakeFallbacks()}
+        models={fakeModels()}
+        history={fakeHistory()}
         profiles={fakeProfiles()}
         api={fakeSettings({ load })}
         connections={fakeConnections()}
@@ -178,7 +201,10 @@ describe("SettingsView", () => {
     const user = userEvent.setup();
     let finish: () => void = () => undefined;
     render(
-      <SettingsView history={fakeHistory()}
+      <SettingsView
+        fallbacks={fakeFallbacks()}
+        models={fakeModels()}
+        history={fakeHistory()}
         profiles={fakeProfiles()}
         api={fakeSettings({
           saveDisplayName: (displayName) =>
@@ -212,7 +238,10 @@ describe("SettingsView", () => {
         ollamaIsLocal: false,
       });
     render(
-      <SettingsView history={fakeHistory()}
+      <SettingsView
+        fallbacks={fakeFallbacks()}
+        models={fakeModels()}
+        history={fakeHistory()}
         profiles={fakeProfiles()}
         api={fakeSettings({ load })}
         connections={fakeConnections()}
@@ -228,7 +257,10 @@ describe("SettingsView", () => {
   it("should say why the provider could not be changed", async () => {
     const user = userEvent.setup();
     render(
-      <SettingsView history={fakeHistory()}
+      <SettingsView
+        fallbacks={fakeFallbacks()}
+        models={fakeModels()}
+        history={fakeHistory()}
         profiles={fakeProfiles()}
         api={fakeSettings()}
         connections={fakeConnections({
