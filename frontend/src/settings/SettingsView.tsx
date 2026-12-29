@@ -13,6 +13,9 @@ import type { ConnectionsApi } from "../connections/api";
 import { providerName } from "../connections/providerName";
 import { useConnections } from "../connections/useConnections";
 import type { ConnectionsState } from "../connections/useConnections";
+import type { ProfilesApi } from "../profiles/api";
+import { ProfilesTab } from "../profiles/ProfilesTab";
+import { useProfileEditing } from "../profiles/useProfileEditing";
 import { secondaryButton } from "../translation/buttonStyles";
 import type { Settings, SettingsApi } from "./api";
 import { SavedField } from "./SavedField";
@@ -21,15 +24,17 @@ import { useSettings } from "./useSettings";
 interface Props {
   api: SettingsApi;
   connections: ConnectionsApi;
+  profiles: ProfilesApi;
 }
 
 const tab =
   "cursor-default rounded-md px-3 py-1 text-sm outline-none data-[focus-visible]:ring-2 data-[focus-visible]:ring-accent data-[selected]:bg-surface-muted data-[selected]:font-medium";
 
-export function SettingsView({ api, connections }: Props) {
+export function SettingsView({ api, connections, profiles }: Props) {
   const { settings, hasFailed, reload, saveDisplayName, saveOllamaAddress } =
     useSettings(api);
   const state = useConnections(connections);
+  const editing = useProfileEditing(profiles);
 
   if (!settings) {
     return hasFailed ? (
@@ -45,9 +50,9 @@ export function SettingsView({ api, connections }: Props) {
     ) : null;
   }
   return (
-    <main className="p-4">
+    <main className="flex h-screen flex-col p-4">
       <h1 className="sr-only">Settings</h1>
-      <Tabs className="flex flex-col gap-4">
+      <Tabs className="flex min-h-0 flex-1 flex-col gap-4">
         <TabList
           aria-label="Settings"
           className="flex justify-center gap-1 border-b border-border pb-2"
@@ -57,6 +62,9 @@ export function SettingsView({ api, connections }: Props) {
           </Tab>
           <Tab id="connections" className={tab}>
             Connections
+          </Tab>
+          <Tab id="profiles" className={tab}>
+            Profiles
           </Tab>
         </TabList>
         <TabPanel id="general" className="outline-none">
@@ -77,6 +85,12 @@ export function SettingsView({ api, connections }: Props) {
             description={addressNote(settings)}
             onSave={saveOllamaAddress}
           />
+        </TabPanel>
+        <TabPanel
+          id="profiles"
+          className="flex min-h-0 flex-1 outline-none"
+        >
+          <ProfilesTab editing={editing} />
         </TabPanel>
       </Tabs>
     </main>

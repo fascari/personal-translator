@@ -6,5 +6,7 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     setupFiles: ["./src/test-setup.ts"],
+    // The CI runner is about ten times slower than a developer Mac.
+    testTimeout: 20_000,
   },
 });

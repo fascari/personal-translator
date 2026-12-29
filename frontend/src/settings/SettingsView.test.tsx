@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   ana,
   fakeConnections,
+  fakeProfiles,
   fakeSettings,
   inactive,
   localOllama,
@@ -25,6 +26,7 @@ describe("SettingsView", () => {
     );
     render(
       <SettingsView
+        profiles={fakeProfiles()}
         api={fakeSettings({ saveDisplayName: save })}
         connections={fakeConnections()}
       />,
@@ -59,6 +61,7 @@ describe("SettingsView", () => {
     );
     render(
       <SettingsView
+        profiles={fakeProfiles()}
         api={fakeSettings({ saveOllamaAddress: save })}
         connections={fakeConnections()}
       />,
@@ -84,6 +87,7 @@ describe("SettingsView", () => {
     const user = userEvent.setup();
     render(
       <SettingsView
+        profiles={fakeProfiles()}
         api={fakeSettings({
           saveOllamaAddress: () =>
             Promise.reject(new Error("This address is not valid.")),
@@ -115,6 +119,7 @@ describe("SettingsView", () => {
     });
     render(
       <SettingsView
+        profiles={fakeProfiles()}
         api={fakeSettings()}
         connections={fakeConnections({
           list: () => Promise.resolve(listed),
@@ -137,7 +142,7 @@ describe("SettingsView", () => {
   it("should send the user to the main window when nothing is connected", async () => {
     const user = userEvent.setup();
     render(
-      <SettingsView api={fakeSettings()} connections={fakeConnections()} />,
+      <SettingsView profiles={fakeProfiles()} api={fakeSettings()} connections={fakeConnections()} />,
     );
     await openConnections(user);
 
@@ -155,6 +160,7 @@ describe("SettingsView", () => {
       .mockResolvedValue(savedSettings);
     render(
       <SettingsView
+        profiles={fakeProfiles()}
         api={fakeSettings({ load })}
         connections={fakeConnections()}
       />,
@@ -172,6 +178,7 @@ describe("SettingsView", () => {
     let finish: () => void = () => undefined;
     render(
       <SettingsView
+        profiles={fakeProfiles()}
         api={fakeSettings({
           saveDisplayName: (displayName) =>
             new Promise((resolve) => {
@@ -205,6 +212,7 @@ describe("SettingsView", () => {
       });
     render(
       <SettingsView
+        profiles={fakeProfiles()}
         api={fakeSettings({ load })}
         connections={fakeConnections()}
       />,
@@ -220,6 +228,7 @@ describe("SettingsView", () => {
     const user = userEvent.setup();
     render(
       <SettingsView
+        profiles={fakeProfiles()}
         api={fakeSettings()}
         connections={fakeConnections({
           list: () => Promise.resolve([ana, inactive(localOllama)]),

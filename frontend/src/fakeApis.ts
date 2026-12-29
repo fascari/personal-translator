@@ -1,6 +1,7 @@
 import { vi } from "vitest";
 import type { Connection, ConnectionsApi } from "./connections/api";
 import type { ModelList, ModelsApi } from "./models/api";
+import type { Profile, ProfileList, ProfilesApi } from "./profiles/api";
 import type { Settings, SettingsApi } from "./settings/api";
 
 export const ana: Connection = {
@@ -33,6 +34,57 @@ export const twoModels: ModelList = {
   ],
   selected: "model-a",
 };
+
+export const neutral: Profile = {
+  id: "builtin:neutral",
+  isBuiltIn: true,
+  name: "Neutral",
+  description: "",
+  instructions: "Use simple words.",
+  audience: "",
+  formality: "",
+  defaultTone: "casual",
+  defaultOperation: "translate",
+  sourceLanguage: "pt-BR",
+  targetLanguage: "en-US",
+  terms: [],
+  examples: [],
+  localOnly: false,
+};
+
+export const anaVoice: Profile = {
+  ...neutral,
+  id: "PROFILE001",
+  isBuiltIn: false,
+  name: "Ana's voice",
+  instructions: "Keep the jokes.",
+  defaultTone: "formal",
+  defaultOperation: "improve",
+  terms: [{ text: "deploy", translation: "" }],
+  examples: [{ source: "Bora almoçar?", result: "Lunch?" }],
+};
+
+export const twoProfiles: ProfileList = {
+  profiles: [neutral, anaVoice],
+  selected: neutral.id,
+};
+
+export function fakeProfiles(
+  overrides: Partial<ProfilesApi> = {},
+): ProfilesApi {
+  return {
+    list: vi.fn(() => Promise.resolve(twoProfiles)),
+    choose: vi.fn(() => Promise.resolve()),
+    create: vi.fn(() => Promise.resolve(anaVoice)),
+    duplicate: vi.fn(() => Promise.resolve(anaVoice)),
+    save: vi.fn(() => Promise.resolve()),
+    delete: vi.fn(() => Promise.resolve()),
+    importFile: vi.fn(() => Promise.resolve(null)),
+    exportFile: vi.fn(() => Promise.resolve()),
+    onChange: vi.fn(() => () => undefined),
+    ...overrides,
+  };
+}
 
 export function fakeModels(overrides: Partial<ModelsApi> = {}): ModelsApi {
   return {
