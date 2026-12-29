@@ -113,6 +113,8 @@ func dsn(dbPath string) string {
 	query := url.Values{}
 	query.Add("_pragma", "busy_timeout(5000)")
 	query.Add("_pragma", "journal_mode(WAL)")
+	// Otherwise the text of a deleted history entry stays readable in the file.
+	query.Add("_pragma", "secure_delete(ON)")
 	u := url.URL{
 		Scheme:   "file",
 		Path:     dbPath,

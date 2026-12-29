@@ -79,9 +79,21 @@ func TestOpen_ShouldMigrateEmptyDatabase(t *testing.T) {
 		require.NoError(t, db.Close())
 	})
 
-	require.Equal(t, []string{"connections", "goose_db_version", "profiles", "settings"}, tableNames(t, db))
-	require.Equal(t, 4, schemaVersion(t, db))
+	require.Equal(t, []string{
+		"connections",
+		"goose_db_version",
+		"history_entries",
+		"history_search",
+		"history_search_config",
+		"history_search_data",
+		"history_search_docsize",
+		"history_search_idx",
+		"profiles",
+		"settings",
+	}, tableNames(t, db))
+	require.Equal(t, 5, schemaVersion(t, db))
 	require.Equal(t, "wal", pragma(t, db, "journal_mode"))
+	require.Equal(t, "1", pragma(t, db, "secure_delete"))
 }
 
 func TestOpen_ShouldRestrictFileToItsOwner(t *testing.T) {
@@ -139,7 +151,7 @@ func TestOpen_ShouldKeepDataWhenReopened(t *testing.T) {
 			name: "should keep it when the database is from before goose",
 			prepare: `
 				INSERT INTO settings (key, value) VALUES ('host_id', 'urn:uuid:keep');
-				ALTER TABLE connections DROP COLUMN model; DROP TABLE profiles; DROP TABLE goose_db_version;
+				ALTER TABLE connections DROP COLUMN model; DROP TABLE profiles; DROP TABLE history_search; DROP TABLE history_entries; DROP TABLE goose_db_version;
 				PRAGMA user_version = 1;
 			`,
 		},
@@ -147,7 +159,16 @@ func TestOpen_ShouldKeepDataWhenReopened(t *testing.T) {
 			name: "should keep it when the database is from before profiles",
 			prepare: `
 				INSERT INTO settings (key, value) VALUES ('host_id', 'urn:uuid:keep');
-				DROP TABLE profiles; DELETE FROM goose_db_version WHERE version_id > 3;
+				DROP TABLE profiles; DROP TABLE history_search; DROP TABLE history_entries;
+				DELETE FROM goose_db_version WHERE version_id > 3;
+			`,
+		},
+		{
+			name: "should keep it when the database is from before history",
+			prepare: `
+				INSERT INTO settings (key, value) VALUES ('host_id', 'urn:uuid:keep');
+				DROP TABLE history_search; DROP TABLE history_entries;
+				DELETE FROM goose_db_version WHERE version_id > 4;
 			`,
 		},
 	}
@@ -170,8 +191,8 @@ func TestOpen_ShouldKeepDataWhenReopened(t *testing.T) {
 			err = second.QueryRowContext(t.Context(), `SELECT value FROM settings WHERE key = 'host_id'`).Scan(&value)
 			require.NoError(t, err)
 			require.Equal(t, "urn:uuid:keep", value)
-			require.Contains(t, tableNames(t, second), "profiles")
-			require.Equal(t, 4, schemaVersion(t, second))
+			require.Subset(t, tableNames(t, second), []string{"profiles", "history_entries", "history_search"})
+			require.Equal(t, 5, schemaVersion(t, second))
 		})
 	}
 }
@@ -191,7 +212,7 @@ func TestOpen_ShouldRefuseDatabaseFromNewerVersion(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, ErrNewerSchema{
 		Found: 99,
-		Known: 4,
+		Known: 5,
 	}, newer)
 }
 
@@ -293,7 +314,7 @@ func TestOpen_ShouldKeepASignedInAccountActiveAfterTheUpdate(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "app.db")
 			first, err := Open(t.Context(), path)
 			require.NoError(t, err)
-			_, err = first.ExecContext(t.Context(), `ALTER TABLE connections DROP COLUMN model; DROP TABLE profiles; DELETE FROM goose_db_version WHERE version_id > 1; DELETE FROM settings;`+tt.prepare)
+			_, err = first.ExecContext(t.Context(), `ALTER TABLE connections DROP COLUMN model; DROP TABLE profiles; DROP TABLE history_search; DROP TABLE history_entries; DELETE FROM goose_db_version WHERE version_id > 1; DELETE FROM settings;`+tt.prepare)
 			require.NoError(t, err)
 			require.NoError(t, first.Close())
 
