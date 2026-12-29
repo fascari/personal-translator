@@ -131,6 +131,19 @@ func (s Store) Save(ctx context.Context, p Profile) error {
 	return requireRow(result, err, "saving profile "+p.ID)
 }
 
+// AddExample ignores replace while there is room, so an example is lost only when the profile is full.
+func (s Store) AddExample(ctx context.Context, id string, e Example, replace *int) (Profile, error) {
+	p, err := s.Fetch(ctx, id)
+	if err != nil {
+		return Profile{}, fmt.Errorf("adding an example: %w", err)
+	}
+	p.Examples = p.examplesWith(e, replace)
+	if err := s.Save(ctx, p); err != nil {
+		return Profile{}, fmt.Errorf("adding an example: %w", err)
+	}
+	return p, nil
+}
+
 func (s Store) Delete(ctx context.Context, id string) error {
 	if isBuiltInID(id) {
 		return fmt.Errorf("deleting profile %s: %w", id, ErrReadOnly)

@@ -141,6 +141,15 @@ func (s *ProfilesService) Save(ctx context.Context, p ProfileDTO) error {
 	return nil
 }
 
+func (s *ProfilesService) AddExample(ctx context.Context, id string, e ExampleDTO, replace *int) (ProfileDTO, error) {
+	changed, err := s.profiles.AddExample(ctx, id, profile.Example(e), replace)
+	if err != nil {
+		return ProfileDTO{}, s.fail("add an example", "The example could not be added. Try again.", err)
+	}
+	s.changed()
+	return newProfileDTO(changed), nil
+}
+
 func (s *ProfilesService) Delete(ctx context.Context, id string) error {
 	if err := s.profiles.Delete(ctx, id); err != nil {
 		return s.fail("delete a profile", "The profile could not be deleted. Try again.", err)

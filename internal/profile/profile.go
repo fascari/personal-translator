@@ -71,6 +71,14 @@ func (p Profile) withDefaults() Profile {
 	return p
 }
 
+func (p Profile) examplesWith(e Example, replace *int) []Example {
+	isFull := len(p.Examples) == MaxExamples
+	if isFull && replace != nil && *replace >= 0 && *replace < MaxExamples {
+		return slices.Replace(p.Examples, *replace, *replace+1, e)
+	}
+	return append(p.Examples, e)
+}
+
 func (p Profile) validate() error {
 	if p.Name == "" {
 		return ErrInvalid{Reason: "it needs a name"}

@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 
 	"github.com/fascari/personal-translator/internal/profile"
 	"github.com/fascari/personal-translator/internal/settings"
+	"github.com/fascari/personal-translator/internal/translate"
 )
 
 var (
@@ -21,6 +23,8 @@ var (
 	profileFile []byte
 	//go:embed testdata/profile_dto.json
 	profileForFrontend string
+	//go:embed testdata/added_example_instructions.txt
+	addedExampleInstructions string
 )
 
 type (
@@ -231,6 +235,70 @@ func TestProfilesService_ShouldManageAProfileAndTellTheWindows(t *testing.T) {
 	require.Equal(t, []ProfileDTO{created, copied}, listed.Profiles[2:])
 	require.Equal(t, copied.ID, listed.Selected)
 	require.Equal(t, 4, h.changes)
+}
+
+func TestProfilesService_AddExample_ShouldReachTheNextTranslation(t *testing.T) {
+	h := newProfilesHarness(t)
+	created, err := h.service.Create(t.Context())
+	require.NoError(t, err)
+	want := created
+	want.Examples = []ExampleDTO{
+		{
+			Source: "Tô atrasado",
+			Result: "Running late",
+		},
+	}
+
+	got, err := h.service.AddExample(t.Context(), created.ID, want.Examples[0], nil)
+	require.NoError(t, err)
+	listed, err := h.service.List(t.Context())
+	require.NoError(t, err)
+
+	require.Equal(t, want, got)
+	require.Equal(t, want, listed.Profiles[2])
+	require.Equal(t, 2, h.changes)
+
+	var prompts []translate.Prompt
+	translations := newTranslationHarness(fakeGenerator{
+		pieces:  []string{resultText},
+		prompts: &prompts,
+	}, false)
+	translations.service.profiles = h.service.profiles
+	request := translationRequest()
+	request.ProfileID = created.ID
+	require.Nil(t, translations.service.Translate(t.Context(), request).Failure)
+	require.Equal(t, []translate.Prompt{
+		{
+			Instructions: strings.TrimSuffix(addedExampleInstructions, "\n"),
+			Input:        "<text_to_transform>\nSOURCE TEXT\n</text_to_transform>",
+		},
+	}, prompts)
+}
+
+func TestProfilesService_AddExample_ShouldReplaceTheChosenOneWhenFull(t *testing.T) {
+	h := newProfilesHarness(t)
+	want, err := h.service.Create(t.Context())
+	require.NoError(t, err)
+	added := ExampleDTO{
+		Source: "Oi",
+		Result: "Hey",
+	}
+	for range profile.MaxExamples {
+		want, err = h.service.AddExample(t.Context(), want.ID, added, nil)
+		require.NoError(t, err)
+	}
+	h.changes = 0
+	added.Result = "Hi"
+
+	_, err = h.service.AddExample(t.Context(), want.ID, added, nil)
+	require.EqualError(t, err, "This profile is not valid: it can have at most 5 examples.")
+	require.Zero(t, h.changes)
+
+	got, err := h.service.AddExample(t.Context(), want.ID, added, new(4))
+	require.NoError(t, err)
+	want.Examples[4] = added
+	require.Equal(t, want, got)
+	require.Equal(t, 1, h.changes)
 }
 
 func TestProfilesService_Delete_ShouldReturnToNeutralWhenItWasActive(t *testing.T) {
