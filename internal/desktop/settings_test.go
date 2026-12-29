@@ -33,6 +33,9 @@ func TestSettingsService_SaveDisplayName_ShouldReturnToTheMacNameWhenCleared(t *
 		DisplayName:   "Ana",
 		OllamaAddress: "http://127.0.0.1:11434",
 		OllamaIsLocal: true,
+
+		History:          "not_asked",
+		HistoryRetention: "forever",
 	}
 	require.Equal(t, want, named)
 	want.DisplayName = "Ana Souza"
@@ -52,6 +55,9 @@ func TestSettingsService_SaveOllamaAddress_ShouldSayWhereTextGoes(t *testing.T) 
 			want: SettingsDTO{
 				DisplayName:   "Ana Souza",
 				OllamaAddress: "http://192.168.1.5:11434",
+
+				History:          "not_asked",
+				HistoryRetention: "forever",
 			},
 		},
 		{
@@ -61,6 +67,9 @@ func TestSettingsService_SaveOllamaAddress_ShouldSayWhereTextGoes(t *testing.T) 
 				DisplayName:   "Ana Souza",
 				OllamaAddress: "http://127.0.0.1:5000",
 				OllamaIsLocal: true,
+
+				History:          "not_asked",
+				HistoryRetention: "forever",
 			},
 		},
 	}
@@ -99,7 +108,11 @@ func TestSettingsService_Load_ShouldOpenWithAnUnusableAddress(t *testing.T) {
 	got, err := settingsServiceFor(ollamaAt(t, "ftp://example.com"), &changes).Load(t.Context())
 
 	require.NoError(t, err)
-	require.Equal(t, SettingsDTO{DisplayName: "Ana Souza"}, got)
+	require.Equal(t, SettingsDTO{
+		DisplayName:      "Ana Souza",
+		History:          "not_asked",
+		HistoryRetention: "forever",
+	}, got)
 }
 
 func TestSettingsService_ShouldReportAWriteThatFailed(t *testing.T) {
@@ -113,10 +126,48 @@ func TestSettingsService_ShouldReportAWriteThatFailed(t *testing.T) {
 
 	_, nameErr := svc.SaveDisplayName(t.Context(), "Bia")
 	_, addressErr := svc.SaveOllamaAddress(t.Context(), "127.0.0.1:5000")
+	_, historyErr := svc.SaveHistory(t.Context(), true)
+	_, retentionErr := svc.SaveHistoryRetention(t.Context(), "7_days")
 
 	require.EqualError(t, nameErr, "Your name could not be saved. Try again.")
 	require.EqualError(t, addressErr, "The address could not be saved. Try again.")
+	require.EqualError(t, historyErr, "This choice could not be saved. Try again.")
+	require.EqualError(t, retentionErr, "This choice could not be saved. Try again.")
 	require.Zero(t, changes)
+}
+
+func TestSettingsService_ShouldKeepTheHistoryChoices(t *testing.T) {
+	var changes int
+	svc := settingsServiceFor(ollamaAt(t, ""), &changes)
+	want := SettingsDTO{
+		DisplayName:   "Ana Souza",
+		OllamaAddress: "http://127.0.0.1:11434",
+		OllamaIsLocal: true,
+
+		History:          "on",
+		HistoryRetention: "forever",
+	}
+
+	on, err := svc.SaveHistory(t.Context(), true)
+	require.NoError(t, err)
+	require.Equal(t, want, on)
+
+	kept, err := svc.SaveHistoryRetention(t.Context(), "30_days")
+	require.NoError(t, err)
+	want.HistoryRetention = "30_days"
+	require.Equal(t, want, kept)
+
+	off, err := svc.SaveHistory(t.Context(), false)
+	require.NoError(t, err)
+	want.History = "off"
+	require.Equal(t, want, off)
+
+	_, err = svc.SaveHistoryRetention(t.Context(), "2_days")
+	require.EqualError(t, err, "This choice could not be saved. Try again.")
+	loaded, err := svc.Load(t.Context())
+	require.NoError(t, err)
+	require.Equal(t, want, loaded)
+	require.Equal(t, 3, changes)
 }
 
 func TestSettingsService_Open_ShouldOpenTheWindow(t *testing.T) {

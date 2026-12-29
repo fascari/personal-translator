@@ -30,6 +30,8 @@ func TestStore_Preferences_ShouldKeepEachChoice(t *testing.T) {
 	require.NoError(t, store.SaveDisplayName(t.Context(), "Ana"))
 	require.NoError(t, store.SaveOllamaAddress(t.Context(), "http://127.0.0.1:5000"))
 	require.NoError(t, store.SaveActiveProvider(t.Context(), "ollama"))
+	require.NoError(t, store.SaveHistoryChoice(t.Context(), HistoryOff))
+	require.NoError(t, store.SaveHistoryRetention(t.Context(), "30_days"))
 
 	got, err := store.Preferences(t.Context())
 	require.NoError(t, err)
@@ -37,7 +39,37 @@ func TestStore_Preferences_ShouldKeepEachChoice(t *testing.T) {
 		DisplayName:    "Ana",
 		OllamaAddress:  "http://127.0.0.1:5000",
 		ActiveProvider: "ollama",
+
+		History:          HistoryOff,
+		HistoryRetention: "30_days",
 	}, got)
+}
+
+func TestStore_SavesHistory_ShouldStayOffUntilTurnedOn(t *testing.T) {
+	store := openStore(t)
+
+	for _, step := range []struct {
+		choice HistoryChoice
+		want   bool
+	}{
+		{
+			choice: "",
+		},
+		{
+			choice: HistoryOn,
+			want:   true,
+		},
+		{
+			choice: HistoryOff,
+		},
+	} {
+		require.NoError(t, store.SaveHistoryChoice(t.Context(), step.choice))
+
+		got, err := store.SavesHistory(t.Context())
+
+		require.NoError(t, err)
+		require.Equal(t, step.want, got)
+	}
 }
 
 func TestStore_ActivateIfNone_ShouldNotReplaceAChoice(t *testing.T) {

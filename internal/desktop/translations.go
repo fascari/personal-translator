@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 
+	"github.com/fascari/personal-translator/internal/history"
 	"github.com/fascari/personal-translator/internal/profile"
 	"github.com/fascari/personal-translator/internal/translate"
 )
@@ -39,6 +40,8 @@ type (
 		Provider string `json:"provider"`
 		Model    string `json:"model"`
 
+		HistoryFailed bool `json:"historyFailed"`
+
 		Cancelled bool                   `json:"cancelled"`
 		Failure   *TranslationFailureDTO `json:"failure,omitempty"`
 	}
@@ -64,6 +67,7 @@ type (
 	TranslationsOptions struct {
 		Translator    translate.Translator
 		Profiles      profile.Store
+		History       history.Store
 		Emit          func(TranslationDeltaDTO)
 		Logger        *slog.Logger
 		IsDevelopment func() bool
@@ -72,6 +76,7 @@ type (
 	TranslationsService struct {
 		translator    translate.Translator
 		profiles      profile.Store
+		history       history.Store
 		emit          func(TranslationDeltaDTO)
 		logger        *slog.Logger
 		isDevelopment func() bool
@@ -82,6 +87,7 @@ func NewTranslationsService(opts TranslationsOptions) *TranslationsService {
 	return &TranslationsService{
 		translator:    opts.Translator,
 		profiles:      opts.Profiles,
+		history:       opts.History,
 		emit:          opts.Emit,
 		logger:        opts.Logger,
 		isDevelopment: opts.IsDevelopment,
@@ -89,7 +95,7 @@ func NewTranslationsService(opts TranslationsOptions) *TranslationsService {
 }
 
 func (s *TranslationsService) Translate(ctx context.Context, req TranslationRequestDTO) TranslationDTO {
-	result, err := s.run(ctx, req)
+	result, voice, err := s.run(ctx, req)
 	if ctx.Err() != nil {
 		return TranslationDTO{Cancelled: true}
 	}
@@ -102,19 +108,38 @@ func (s *TranslationsService) Translate(ctx context.Context, req TranslationRequ
 	if s.isDevelopment() {
 		s.logger.Info("translation completed", "prompt_tokens", result.PromptTokens)
 	}
-	return TranslationDTO{
+	done := TranslationDTO{
 		Text:     result.Text,
 		Provider: result.Provider,
 		Model:    result.Model,
 	}
+	if err := s.saveToHistory(ctx, req, voice, result); err != nil {
+		s.logger.Error("save a result to the history", "error", err)
+		done.HistoryFailed = true
+	}
+	return done
 }
 
-func (s *TranslationsService) run(ctx context.Context, req TranslationRequestDTO) (translate.Result, error) {
+func (s *TranslationsService) saveToHistory(ctx context.Context, req TranslationRequestDTO, voice string, result translate.Result) error {
+	return s.history.SaveIfEnabled(ctx, history.Entry{
+		Operation:      req.Operation,
+		SourceLanguage: req.SourceLanguage,
+		TargetLanguage: req.TargetLanguage,
+		Tone:           req.Tone,
+		Profile:        voice,
+		Provider:       result.Provider,
+		Model:          result.Model,
+		Source:         req.Text,
+		Result:         result.Text,
+	})
+}
+
+func (s *TranslationsService) run(ctx context.Context, req TranslationRequestDTO) (result translate.Result, voice string, err error) {
 	chosen, err := s.profiles.Fetch(ctx, req.ProfileID)
 	if err != nil {
-		return translate.Result{}, err
+		return translate.Result{}, "", err
 	}
-	return s.translator.Run(ctx, translate.Request{
+	result, err = s.translator.Run(ctx, translate.Request{
 		Operation: translate.Operation(req.Operation),
 		Tone:      translate.Tone(req.Tone),
 		Source:    translate.Language(req.SourceLanguage),
@@ -129,6 +154,7 @@ func (s *TranslationsService) run(ctx context.Context, req TranslationRequestDTO
 			Text:      delta.Text,
 		})
 	})
+	return result, chosen.Name, err
 }
 
 func (s *TranslationsService) logFailure(failure TranslationFailureDTO, err error) {

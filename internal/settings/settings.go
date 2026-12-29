@@ -59,6 +59,9 @@ func (s Store) Preferences(ctx context.Context) (preferences Preferences, err er
 		OllamaAddress:  values[ollamaAddressKey],
 		ActiveProvider: values[activeProviderKey],
 		ActiveProfile:  values[activeProfileKey],
+
+		History:          HistoryChoice(values[historyKey]),
+		HistoryRetention: values[retentionKey],
 	}, rows.Err()
 }
 
@@ -76,6 +79,22 @@ func (s Store) SaveActiveProvider(ctx context.Context, provider string) error {
 
 func (s Store) SaveActiveProfile(ctx context.Context, profile string) error {
 	return s.save(ctx, activeProfileKey, profile)
+}
+
+func (s Store) SaveHistoryChoice(ctx context.Context, choice HistoryChoice) error {
+	return s.save(ctx, historyKey, string(choice))
+}
+
+func (s Store) SaveHistoryRetention(ctx context.Context, retention string) error {
+	return s.save(ctx, retentionKey, retention)
+}
+
+func (s Store) SavesHistory(ctx context.Context) (bool, error) {
+	preferences, err := s.Preferences(ctx)
+	if err != nil {
+		return false, err
+	}
+	return preferences.History == HistoryOn, nil
 }
 
 func (s Store) ActivateIfNone(ctx context.Context, provider string) error {

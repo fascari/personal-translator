@@ -18,6 +18,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/fascari/personal-translator/internal/history"
 	"github.com/fascari/personal-translator/internal/keychain/keychaintest"
 	"github.com/fascari/personal-translator/internal/openai"
 	"github.com/fascari/personal-translator/internal/profile"
@@ -189,6 +190,7 @@ func newTranslationHarness(generator translate.Generator, development bool) *tra
 	h.service = NewTranslationsService(TranslationsOptions{
 		Translator: translate.New(generator),
 		Profiles:   profile.NewStore(nil, time.Now),
+		History:    history.NewStore(nil, time.Now, historySwitch(false)),
 		Emit: func(delta TranslationDeltaDTO) {
 			h.emitted = append(h.emitted, delta)
 			h.onEmit()
@@ -394,7 +396,7 @@ func TestTranslationDTO_ShouldKeepTheNamesTheFrontendReads(t *testing.T) {
 	})
 
 	require.NoError(t, err)
-	require.JSONEq(t, `{"text":"","provider":"","model":"","cancelled":false,"failure":{"kind":"usage_limit","message":"The limit was reached."}}`, string(encoded))
+	require.JSONEq(t, `{"text":"","provider":"","model":"","historyFailed":false,"cancelled":false,"failure":{"kind":"usage_limit","message":"The limit was reached."}}`, string(encoded))
 }
 
 func TestTranslationsService_Translate_ShouldKeepDiagnosticsOutOfAReleaseLog(t *testing.T) {

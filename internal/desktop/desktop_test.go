@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http/httptest"
@@ -13,8 +14,11 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/fascari/personal-translator/internal/database"
+	"github.com/fascari/personal-translator/internal/history"
 	"github.com/fascari/personal-translator/internal/keychain/keychaintest"
 	"github.com/fascari/personal-translator/internal/openai"
+	"github.com/fascari/personal-translator/internal/settings"
 )
 
 func TestNew_ShouldInstallEditMenuForClipboardAndUndo(t *testing.T) {
@@ -88,12 +92,12 @@ func TestNewAppOptions_ShouldStartWithNoProviderChosen(t *testing.T) {
 	t.Cleanup(config.OnShutdown)
 	connections, ok := config.Services[0].Instance().(*ConnectionsService)
 	require.True(t, ok)
-	settings, ok := config.Services[4].Instance().(*SettingsService)
+	saved, ok := config.Services[4].Instance().(*SettingsService)
 	require.True(t, ok)
 
 	listed, err := connections.List(t.Context())
 	require.NoError(t, err)
-	loaded, err := settings.Load(t.Context())
+	loaded, err := saved.Load(t.Context())
 	require.NoError(t, err)
 
 	require.Empty(t, listed)
@@ -101,7 +105,49 @@ func TestNewAppOptions_ShouldStartWithNoProviderChosen(t *testing.T) {
 		DisplayName:   "Ana Souza",
 		OllamaAddress: "http://127.0.0.1:11434",
 		OllamaIsLocal: true,
+
+		History:          "not_asked",
+		HistoryRetention: "forever",
 	}, loaded)
+}
+
+func TestNewAppOptions_ShouldApplyTheHistoryRetentionWhenItStarts(t *testing.T) {
+	dir := t.TempDir()
+	db, err := database.Open(t.Context(), filepath.Join(dir, databaseFile))
+	require.NoError(t, err)
+	preferences := settings.New(db)
+	require.NoError(t, preferences.SaveHistoryRetention(t.Context(), "7_days"))
+	for _, age := range []int{8, 6} {
+		entries := history.NewStore(db, func() time.Time {
+			return time.Now().AddDate(0, 0, -age)
+		}, historySwitch(true))
+		require.NoError(t, entries.SaveIfEnabled(t.Context(), history.Entry{Source: fmt.Sprintf("%d days", age)}))
+	}
+	require.NoError(t, db.Close())
+
+	config, err := newAppOptions(t.Context(), Options{
+		Assets:  fstest.MapFS{},
+		Logger:  slog.New(slog.DiscardHandler),
+		DataDir: dir,
+		Secrets: keychaintest.NewMemory(),
+	}, func() {})
+	require.NoError(t, err)
+	t.Cleanup(config.OnShutdown)
+	svc, ok := config.Services[6].Instance().(*HistoryService)
+	require.True(t, ok)
+	page, err := svc.List(t.Context(), HistoryQueryDTO{})
+
+	require.NoError(t, err)
+	require.Len(t, page.Entries, 1)
+	require.Equal(t, HistoryPageDTO{
+		Entries: []HistoryEntryDTO{
+			{
+				ID:        2,
+				CreatedAt: page.Entries[0].CreatedAt,
+				Source:    "6 days",
+			},
+		},
+	}, page)
 }
 
 func TestNewAppOptions_ShouldSendTranslationPiecesToTheWindow(t *testing.T) {
@@ -161,7 +207,7 @@ func TestNewAppOptions_ShouldTranslateWithOllamaOnceItIsConnected(t *testing.T) 
 	require.True(t, ok)
 	local, ok := config.Services[3].Instance().(*OllamaService)
 	require.True(t, ok)
-	changed := make(chan struct{}, 1)
+	changed := make(chan struct{}, 3)
 	t.Cleanup(app.Event.On("state:changed", func(*application.CustomEvent) {
 		changed <- struct{}{}
 	}))
@@ -192,14 +238,24 @@ func TestNewAppOptions_ShouldTranslateWithOllamaOnceItIsConnected(t *testing.T) 
 	require.NoError(t, err)
 	request := translationRequest()
 	request.ProfileID = voice.ID
+	saved, ok := config.Services[4].Instance().(*SettingsService)
+	require.True(t, ok)
+	_, err = saved.SaveHistory(t.Context(), true)
+	require.NoError(t, err)
 	got := translations.Translate(t.Context(), request)
+	entries, ok := config.Services[6].Instance().(*HistoryService)
+	require.True(t, ok)
+	page, err := entries.List(t.Context(), HistoryQueryDTO{})
+	require.NoError(t, err)
+	require.Len(t, page.Entries, 1)
+	require.Equal(t, resultText, page.Entries[0].Result)
 
 	require.Equal(t, TranslationDTO{
 		Text:     resultText,
 		Provider: "Ollama",
 		Model:    "Model B",
 	}, got)
-	for _, change := range []string{"the connection", "the profile"} {
+	for _, change := range []string{"the connection", "the profile", "the history choice"} {
 		select {
 		case <-changed:
 		case <-time.After(5 * time.Second):

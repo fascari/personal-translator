@@ -13,6 +13,7 @@ import (
 
 	"github.com/fascari/personal-translator/internal/connection"
 	"github.com/fascari/personal-translator/internal/database"
+	"github.com/fascari/personal-translator/internal/history"
 	"github.com/fascari/personal-translator/internal/openai"
 	"github.com/fascari/personal-translator/internal/profile"
 	"github.com/fascari/personal-translator/internal/settings"
@@ -60,6 +61,8 @@ func newAppOptions(ctx context.Context, opts Options, openSettings func()) (appl
 	connections := connection.NewStore(db, time.Now)
 	preferences := settings.New(db)
 	profiles := profile.NewStore(db, time.Now)
+	entries := history.NewStore(db, time.Now, preferences)
+	deleteExpiredHistory(ctx, opts.Logger, entries, preferences)
 	accounts := openai.NewAccounts(
 		chatGPTRecords{store: connections},
 		chatGPTSecrets{Secrets: opts.Secrets},
@@ -81,15 +84,6 @@ func newAppOptions(ctx context.Context, opts Options, openSettings func()) (appl
 		defaultAddress: opts.OllamaHost,
 	}
 	responses := openai.NewResponses(openai.ResponsesOptions{Session: session})
-	translations := NewTranslationsService(TranslationsOptions{
-		Translator: newTranslator(responses, access),
-		Profiles:   profiles,
-		Emit: func(delta TranslationDeltaDTO) {
-			application.Get().Event.Emit(translationDeltaEvent, delta)
-		},
-		Logger:        opts.Logger,
-		IsDevelopment: isDevelopment,
-	})
 
 	return application.Options{
 		Name:        appName,
@@ -106,10 +100,18 @@ func newAppOptions(ctx context.Context, opts Options, openSettings func()) (appl
 				IsDevelopment: isDevelopment,
 				Changed:       emitStateChanged,
 			})),
-			application.NewService(translations),
+			application.NewService(NewTranslationsService(TranslationsOptions{
+				Translator:    newTranslator(responses, access),
+				Profiles:      profiles,
+				History:       entries,
+				Emit:          emitTranslationDelta,
+				Logger:        opts.Logger,
+				IsDevelopment: isDevelopment,
+			})),
 			application.NewService(composeModels(opts.Logger, responses, access)),
 		}, append(newLocalServices(opts, access, openSettings),
 			application.NewService(composeProfiles(opts.Logger, profiles, preferences)),
+			application.NewService(composeHistory(opts.Logger, entries)),
 		)...),
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(opts.Assets),
@@ -162,6 +164,14 @@ func composeProfiles(logger *slog.Logger, profiles profile.Store, preferences se
 	})
 }
 
+func composeHistory(logger *slog.Logger, entries history.Store) *HistoryService {
+	return NewHistoryService(HistoryOptions{
+		Entries: entries,
+		Logger:  logger,
+		Changed: emitStateChanged,
+	})
+}
+
 func newLocalServices(opts Options, access ollamaAccess, openSettings func()) []application.Service {
 	return []application.Service{
 		application.NewService(NewOllamaService(OllamaOptions{
@@ -189,4 +199,8 @@ func newDevelopmentCheck() func() bool {
 
 func emitStateChanged() {
 	application.Get().Event.Emit(stateChangedEvent)
+}
+
+func emitTranslationDelta(delta TranslationDeltaDTO) {
+	application.Get().Event.Emit(translationDeltaEvent, delta)
 }

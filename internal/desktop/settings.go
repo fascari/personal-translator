@@ -7,8 +7,13 @@ import (
 	"log/slog"
 	"strings"
 
+	"github.com/fascari/personal-translator/internal/history"
 	"github.com/fascari/personal-translator/internal/ollama"
 	"github.com/fascari/personal-translator/internal/settings"
+)
+
+const (
+	historyNotAsked = "not_asked"
 )
 
 type (
@@ -16,6 +21,9 @@ type (
 		DisplayName   string `json:"displayName"`
 		OllamaAddress string `json:"ollamaAddress"`
 		OllamaIsLocal bool   `json:"ollamaIsLocal"`
+
+		History          string `json:"history"`
+		HistoryRetention string `json:"historyRetention"`
 	}
 
 	SettingsOptions struct {
@@ -67,6 +75,9 @@ func (s *SettingsService) Load(ctx context.Context) (SettingsDTO, error) {
 		DisplayName:   cmp.Or(preferences.DisplayName, s.defaultName),
 		OllamaAddress: host.String(),
 		OllamaIsLocal: host.IsLocal(),
+
+		History:          cmp.Or(string(preferences.History), historyNotAsked),
+		HistoryRetention: cmp.Or(preferences.HistoryRetention, string(history.Forever)),
 	}, nil
 }
 
@@ -91,6 +102,34 @@ func (s *SettingsService) SaveOllamaAddress(ctx context.Context, address string)
 	if err := s.preferences.SaveOllamaAddress(ctx, address); err != nil {
 		s.logger.Error("save the ollama address", "error", err)
 		return SettingsDTO{}, userMessage("The address could not be saved. Try again.")
+	}
+	s.changed()
+	return s.Load(ctx)
+}
+
+func (s *SettingsService) SaveHistory(ctx context.Context, isOn bool) (SettingsDTO, error) {
+	choice := settings.HistoryOff
+	if isOn {
+		choice = settings.HistoryOn
+	}
+	if err := s.preferences.SaveHistoryChoice(ctx, choice); err != nil {
+		s.logger.Error("save the history choice", "error", err)
+		return SettingsDTO{}, userMessage("This choice could not be saved. Try again.")
+	}
+	s.changed()
+	return s.Load(ctx)
+}
+
+func (s *SettingsService) SaveHistoryRetention(ctx context.Context, retention string) (SettingsDTO, error) {
+	const message = userMessage("This choice could not be saved. Try again.")
+
+	if err := history.Retention(retention).Validate(); err != nil {
+		s.logger.Error("save the history retention", "error", err)
+		return SettingsDTO{}, message
+	}
+	if err := s.preferences.SaveHistoryRetention(ctx, retention); err != nil {
+		s.logger.Error("save the history retention", "error", err)
+		return SettingsDTO{}, message
 	}
 	s.changed()
 	return s.Load(ctx)
