@@ -1,4 +1,5 @@
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { ToggleButton } from "react-aria-components";
 import type { ConnectionsApi } from "./connections/api";
 import { ChatGPTFailureCard } from "./connections/ChatGPTFailureCard";
 import { ChatGPTPlanBar } from "./connections/ChatGPTPlanBar";
@@ -7,6 +8,9 @@ import { OllamaFailureCard } from "./connections/OllamaFailureCard";
 import { ProviderChoice } from "./connections/ProviderChoice";
 import { useConnections } from "./connections/useConnections";
 import type { ConnectionsState } from "./connections/useConnections";
+import type { HistoryApi } from "./history/api";
+import { HistoryOffer } from "./history/HistoryOffer";
+import { HistorySidebar } from "./history/HistorySidebar";
 import type { ModelsApi } from "./models/api";
 import { ModelSelector } from "./models/ModelSelector";
 import { OptionSelect } from "./OptionSelect";
@@ -19,10 +23,15 @@ import type { Failure, TranslationApi } from "./translation/api";
 import { OperationSelector } from "./translation/OperationSelector";
 import { tones } from "./translation/options";
 import { TranslationView } from "./translation/TranslationView";
+import type { TranslationHandle } from "./translation/TranslationView";
 import { useComposer } from "./translation/useComposer";
+
+// The width of the sidebar, w-70.
+const sidebarWidth = 280;
 
 interface AppProps {
   connections: ConnectionsApi;
+  history: HistoryApi;
   models: ModelsApi;
   profiles: ProfilesApi;
   settings: SettingsApi;
@@ -31,13 +40,14 @@ interface AppProps {
 
 export function App({
   connections,
+  history,
   models,
   profiles,
   settings,
   translation,
 }: AppProps) {
   const state = useConnections(connections);
-  const { settings: saved } = useSettings(settings);
+  const { settings: saved, saveHistory } = useSettings(settings);
   const voices = useProfiles(profiles);
   const composer = useComposer(
     voices.list?.profiles.find(({ id }) => id === voices.list?.selected),
@@ -46,13 +56,34 @@ export function App({
   const isChoosing = listing === "loaded" && !active;
   const session = active && `${active.provider} ${String(state.signIns)}`;
   const translate = useRef<HTMLDivElement>(null);
+  const editor = useRef<TranslationHandle>(null);
+  const [showsHistory, setShowsHistory] = useState(false);
+  const [completed, setCompleted] = useState(0);
+  const countCompleted = useCallback(() => {
+    setCompleted((current) => current + 1);
+  }, []);
+  const isHistoryShown = showsHistory && !isChoosing;
+  const wasHistoryShown = useRef(false);
+  useEffect(() => {
+    if (wasHistoryShown.current === isHistoryShown) {
+      return;
+    }
+    wasHistoryShown.current = isHistoryShown;
+    // The history still fits in a window that could not grow.
+    history
+      .widenWindow(isHistoryShown ? sidebarWidth : -sidebarWidth)
+      .catch(() => undefined);
+  }, [history, isHistoryShown]);
+  const focusSource = () => {
+    translate.current?.querySelector("textarea")?.focus();
+  };
   const wasChoosing = useRef(isChoosing);
   useEffect(() => {
     const hasChosen = wasChoosing.current && !isChoosing;
     wasChoosing.current = isChoosing;
     // The pressed button left with the choice screen and took the focus with it.
     if (hasChosen && document.activeElement === document.body) {
-      translate.current?.querySelector("textarea")?.focus();
+      focusSource();
     }
   }, [isChoosing]);
   const showsPlan =
@@ -67,67 +98,96 @@ export function App({
     />
   );
   return (
-    <main className="flex h-screen flex-col">
-      <header className="grid grid-cols-[1fr_auto_1fr] items-center px-4 py-2">
-        <h1 className="sr-only">Personal Translator</h1>
-        <div className="col-start-2">
+    <main className="flex h-screen">
+      {isHistoryShown && (
+        <HistorySidebar
+          api={history}
+          revision={completed}
+          isSaving={saved?.history === "on"}
+          onOpen={(entry) => editor.current?.open(entry)}
+        />
+      )}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="grid grid-cols-[1fr_auto_1fr] items-center px-4 py-2">
+          <h1 className="sr-only">Personal Translator</h1>
           {!isChoosing && (
-            <OperationSelector
-              value={composer.operation}
-              onChange={composer.chooseOperation}
+            <ToggleButton
+              isSelected={showsHistory}
+              onChange={setShowsHistory}
+              className="cursor-default justify-self-start rounded-md px-3 py-1 text-sm outline-none data-[focus-visible]:ring-2 data-[focus-visible]:ring-accent data-[hovered]:bg-surface-muted data-[selected]:bg-surface-muted data-[selected]:font-semibold"
+            >
+              History
+            </ToggleButton>
+          )}
+          <div className="col-start-2">
+            {!isChoosing && (
+              <OperationSelector
+                value={composer.operation}
+                onChange={composer.chooseOperation}
+              />
+            )}
+          </div>
+          <div className="col-start-3 justify-self-end">
+            <ConnectionsMenu
+              state={state}
+              userName={saved?.displayName ?? ""}
+              onOpenSettings={() => void settings.open()}
+            />
+          </div>
+        </header>
+        {isChoosing && <ProviderChoice state={state} />}
+        {/* Hidden and not removed, so the text survives a change of provider. */}
+        <div
+          ref={translate}
+          hidden={isChoosing}
+          className="flex min-h-0 flex-1 flex-col"
+        >
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 pb-2">
+            <ProfileSelector state={voices} />
+            {composer.operation !== "explain" && (
+              <OptionSelect
+                label="Tone"
+                showsLabel
+                options={tones}
+                value={composer.tone}
+                onChange={composer.chooseTone}
+              />
+            )}
+          </div>
+          {active && saved?.history === "not_asked" && (
+            <HistoryOffer
+              onAnswer={async (isOn) => {
+                await saveHistory(isOn);
+                focusSource();
+              }}
             />
           )}
-        </div>
-        <div className="col-start-3 justify-self-end">
-          <ConnectionsMenu
-            state={state}
-            userName={saved?.displayName ?? ""}
-            onOpenSettings={() => void settings.open()}
+          <TranslationView
+            ref={editor}
+            api={translation}
+            composer={composer}
+            session={
+              isChoosing
+                ? null
+                : session && `${session} ${composer.profileId ?? ""}`
+            }
+            onDone={countCompleted}
+            onFailure={state.refreshListing}
+            renderFailure={(failure) => failureCard(failure, state)}
           />
         </div>
-      </header>
-      {isChoosing && <ProviderChoice state={state} />}
-      {/* Hidden and not removed, so the text survives a change of provider. */}
-      <div
-        ref={translate}
-        hidden={isChoosing}
-        className="flex min-h-0 flex-1 flex-col"
-      >
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 pb-2">
-          <ProfileSelector state={voices} />
-          {composer.operation !== "explain" && (
-            <OptionSelect
-              label="Tone"
-              showsLabel
-              options={tones}
-              value={composer.tone}
-              onChange={composer.chooseTone}
-            />
-          )}
-        </div>
-        <TranslationView
-          api={translation}
-          composer={composer}
-          session={
-            isChoosing
-              ? null
-              : session && `${session} ${composer.profileId ?? ""}`
-          }
-          onFailure={state.refreshListing}
-          renderFailure={(failure) => failureCard(failure, state)}
-        />
+        {showsPlan && (
+          <ChatGPTPlanBar state={state} modelSelector={modelSelector} />
+        )}
+        {active && !showsPlan && (
+          <footer
+            aria-label="Model"
+            className="flex min-h-13 items-center border-t border-border px-4 py-2 text-sm"
+          >
+            {modelSelector}
+          </footer>
+        )}
       </div>
-      {showsPlan && (
-        <ChatGPTPlanBar state={state} modelSelector={modelSelector} />
-      )}
-      {active && !showsPlan && (
-        <footer
-          aria-label="Model"
-          className="flex min-h-13 items-center border-t border-border px-4 py-2 text-sm"
-        >
-          {modelSelector}
-        </footer>
-      )}
     </main>
   );
 }

@@ -46,6 +46,16 @@ describe("wailsTranslationApi", () => {
     });
   });
 
+  it("should say when the history could not keep the result", async () => {
+    service.Translate.mockReturnValue(
+      call(Promise.resolve({ ...result, historyFailed: true })),
+    );
+
+    await expect(
+      wailsTranslationApi.translate(request, vi.fn(), signal),
+    ).resolves.toEqual({ ...result, historyFailed: true });
+  });
+
   it("should pass on only the pieces of its own request", async () => {
     service.Translate.mockImplementation((sent: { id: string }) => {
       const piece = { provider: "ChatGPT", model: "Model A" };

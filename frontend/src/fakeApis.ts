@@ -1,5 +1,6 @@
 import { vi } from "vitest";
 import type { Connection, ConnectionsApi } from "./connections/api";
+import type { HistoryApi, HistoryEntry } from "./history/api";
 import type { ModelList, ModelsApi } from "./models/api";
 import type { Profile, ProfileList, ProfilesApi } from "./profiles/api";
 import type { Settings, SettingsApi } from "./settings/api";
@@ -25,6 +26,8 @@ export const savedSettings: Settings = {
   displayName: "Ana Souza",
   ollamaAddress: "http://127.0.0.1:11434",
   ollamaIsLocal: true,
+  history: "off",
+  historyRetention: "forever",
 };
 
 export const twoModels: ModelList = {
@@ -142,8 +145,35 @@ export function fakeSettings(
     load: vi.fn(() => Promise.resolve(savedSettings)),
     saveDisplayName: vi.fn(() => Promise.resolve(savedSettings)),
     saveOllamaAddress: vi.fn(() => Promise.resolve(savedSettings)),
+    saveHistory: vi.fn(() => Promise.resolve(savedSettings)),
+    saveHistoryRetention: vi.fn(() => Promise.resolve(savedSettings)),
     open: vi.fn(() => Promise.resolve()),
     onChange: vi.fn(() => () => undefined),
+    ...overrides,
+  };
+}
+
+export const savedEntry: HistoryEntry = {
+  id: 1,
+  createdAt: "2026-12-22T12:00:00Z",
+  operation: "translate",
+  tone: "formal",
+  sourceLanguage: "en-US",
+  targetLanguage: "pt-BR",
+  profile: "Ana's voice",
+  provider: "Ollama",
+  model: "Model B",
+  source: "The meeting is off",
+  result: "A reunião caiu",
+};
+
+export function fakeHistory(overrides: Partial<HistoryApi> = {}): HistoryApi {
+  return {
+    list: vi.fn(() => Promise.resolve({ entries: [], hasMore: false })),
+    delete: vi.fn(() => Promise.resolve()),
+    clear: vi.fn(() => Promise.resolve()),
+    onChange: vi.fn(() => () => undefined),
+    widenWindow: vi.fn(() => Promise.resolve()),
     ...overrides,
   };
 }

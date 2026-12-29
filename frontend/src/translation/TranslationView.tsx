@@ -1,6 +1,11 @@
-import { useEffect, useState } from "react";
-import type { ReactNode } from "react";
-import type { Failure, Translation, TranslationApi } from "./api";
+import { useEffect, useImperativeHandle, useState } from "react";
+import type { ReactNode, Ref } from "react";
+import type {
+  Failure,
+  SavedResult,
+  Translation,
+  TranslationApi,
+} from "./api";
 import { ResultPane } from "./ResultPane";
 import { SourcePane } from "./SourcePane";
 import type { LanguageProblem } from "./SourcePane";
@@ -34,20 +39,29 @@ interface Replacement {
   original: string;
 }
 
+export interface TranslationHandle {
+  /** Shows an earlier result with its text and choices, in place of what is there. */
+  open: (saved: SavedResult) => void;
+}
+
 interface TranslationViewProps {
+  ref?: Ref<TranslationHandle>;
   api: TranslationApi;
   composer: Composer;
   /** The provider session in use: undefined while unknown, null when there is none. */
   session?: string | null | undefined;
+  onDone?: () => void;
   onFailure?: () => void;
   /** Returns null for a failure that only needs its message. */
   renderFailure?: (failure: Failure) => ReactNode;
 }
 
 export function TranslationView({
+  ref,
   api,
   composer,
   session,
+  onDone,
   onFailure,
   renderFailure = () => null,
 }: TranslationViewProps) {
@@ -56,10 +70,21 @@ export function TranslationView({
   const { operation, tone, target, profileId } = composer;
   // Each tab keeps its own result, so a visit to Explain loses nothing.
   const tabs = {
-    translate: useTranslation(api, { onFailure, session }),
-    improve: useTranslation(api, { onFailure, session }),
-    explain: useTranslation(api, { onFailure, session }),
+    translate: useTranslation(api, { onDone, onFailure, session }),
+    improve: useTranslation(api, { onDone, onFailure, session }),
+    explain: useTranslation(api, { onDone, onFailure, session }),
   };
+  useImperativeHandle(ref, () => ({
+    open: (saved) => {
+      const { operation: opened, source: text, result, provider, model } = saved;
+      composer.restore(saved);
+      setSource(text);
+      tabs[opened].show(
+        { operation: opened, text },
+        { text: result, provider, model },
+      );
+    },
+  }));
   const { state, copyState, translate, cancel, copy } = tabs[operation];
   const detected = detectLanguage(source);
   const spoken = composer.source === "detect" ? detected : composer.source;

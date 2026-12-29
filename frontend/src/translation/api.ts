@@ -14,6 +14,20 @@ export interface Translation {
   text: string;
   provider: string;
   model: string;
+  /** The history is on and could not keep this result. */
+  historyFailed?: boolean;
+}
+
+/** A result from before, with what is needed to show it again. */
+export interface SavedResult {
+  operation: Operation;
+  tone: Tone;
+  sourceLanguage: Language | undefined;
+  targetLanguage: Language;
+  source: string;
+  result: string;
+  provider: string;
+  model: string;
 }
 
 export const providerFailures = [

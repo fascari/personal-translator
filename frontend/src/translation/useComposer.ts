@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { detectLanguage } from "./detectLanguage";
 import { otherLanguage } from "./options";
 import type { Language, Operation, Tone } from "./options";
 
@@ -56,6 +57,24 @@ export function useComposer(profile: ComposerDefaults | undefined) {
       change({
         source: next === source ? otherLanguage(next) : source,
         target: next,
+      });
+    },
+    /** Brings back the choices of an earlier request. */
+    restore: (earlier: {
+      operation: Operation;
+      tone: Tone;
+      sourceLanguage: Language | undefined;
+      targetLanguage: Language;
+      source: string;
+    }) => {
+      // Detects again when it can, or the next text would be sent in this language.
+      const isDetected =
+        detectLanguage(earlier.source) === earlier.sourceLanguage;
+      change({
+        operation: earlier.operation,
+        tone: earlier.tone,
+        source: isDetected ? "detect" : (earlier.sourceLanguage ?? "detect"),
+        target: earlier.targetLanguage,
       });
     },
     swap: () => {

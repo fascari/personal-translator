@@ -12,7 +12,7 @@ const copiedForMs = 2000;
 
 interface Done {
   kind: "done";
-  request: TranslationRequest;
+  request: Pick<TranslationRequest, "operation" | "text">;
   translation: Translation;
 }
 
@@ -79,13 +79,14 @@ function useSessionChanges(session: Session): number {
 }
 
 interface Options {
+  onDone?: (() => void) | undefined;
   onFailure?: (() => void) | undefined;
   session: Session;
 }
 
 export function useTranslation(
   api: TranslationApi,
-  { onFailure, session }: Options,
+  { onDone, onFailure, session }: Options,
 ) {
   const [latest, setState] = useState<TranslationState>(empty);
   const sessionChanges = useSessionChanges(session);
@@ -142,10 +143,12 @@ export function useTranslation(
         setState(outcome);
         if (outcome.kind === "failed") {
           onFailure?.();
+        } else {
+          onDone?.();
         }
       }
     },
-    [api, onFailure, sessionChanges],
+    [api, onDone, onFailure, sessionChanges],
   );
 
   const cancel = useCallback(() => {
@@ -156,6 +159,14 @@ export function useTranslation(
     running.current?.abort();
     setState(empty);
   }, []);
+
+  const show = useCallback(
+    (request: Done["request"], translation: Translation) => {
+      running.current?.abort();
+      setState({ kind: "done", request, translation });
+    },
+    [],
+  );
 
   useEffect(() => {
     if (session === null) {
@@ -178,5 +189,5 @@ export function useTranslation(
   const copyState: CopyState =
     copyOutcome?.result === state ? copyOutcome.kind : "idle";
 
-  return { state, copyState, translate, cancel, clear, copy };
+  return { state, copyState, translate, cancel, clear, show, copy };
 }

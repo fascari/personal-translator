@@ -6,6 +6,7 @@ import type { Connection, ConnectionsApi } from "./connections/api";
 import {
   ana,
   fakeConnections,
+  fakeHistory,
   fakeModels,
   fakeProfiles,
   fakeSettings,
@@ -20,6 +21,7 @@ import type { ProfilesApi } from "./profiles/api";
 import { TranslationError } from "./translation/api";
 import type { FailureKind, TranslationApi } from "./translation/api";
 
+const history = fakeHistory();
 const models = fakeModels();
 const profiles = fakeProfiles();
 const settings = fakeSettings();
@@ -32,7 +34,7 @@ const translation: TranslationApi = {
 
 describe("App", () => {
   it("should expose the source text box with an accessible name", () => {
-    render(<App models={models} profiles={profiles} settings={settings} connections={connections} translation={translation} />);
+    render(<App history={history} models={models} profiles={profiles} settings={settings} connections={connections} translation={translation} />);
 
     expect(
       screen.getByRole("textbox", { name: "Source text" }),
@@ -41,9 +43,11 @@ describe("App", () => {
 
   it("should reach the source text box from the keyboard and accept typing", async () => {
     const user = userEvent.setup();
-    render(<App models={models} profiles={profiles} settings={settings} connections={connections} translation={translation} />);
+    render(<App history={history} models={models} profiles={profiles} settings={settings} connections={connections} translation={translation} />);
 
     await screen.findByRole("button", { name: /Voice/ });
+    await user.tab();
+    expect(screen.getByRole("button", { name: "History" })).toHaveFocus();
     await user.tab();
     expect(screen.getByRole("radio", { name: "Translate" })).toHaveFocus();
     await user.tab();
@@ -63,7 +67,7 @@ describe("App", () => {
     const translate = vi.fn(() =>
       Promise.resolve({ text: "Hi", provider: "ChatGPT", model: "Model A" }),
     );
-    render(<App models={models} profiles={profiles} settings={settings} connections={connections} translation={{ ...translation, translate }} />);
+    render(<App history={history} models={models} profiles={profiles} settings={settings} connections={connections} translation={{ ...translation, translate }} />);
 
     await user.type(screen.getByRole("textbox", { name: "Source text" }), "oi");
     await user.click(screen.getByRole("button", { name: "Translate" }));
@@ -87,7 +91,7 @@ describe("App", () => {
     const user = userEvent.setup();
     const translate = vi.fn(() => new Promise<never>(() => undefined));
     render(
-      <App
+      <App history={history}
         models={models}
         profiles={profiles}
         settings={settings}
@@ -143,7 +147,7 @@ describe("App with a ChatGPT session", () => {
     const user = userEvent.setup();
     const openUsage = vi.fn(() => Promise.resolve());
     render(
-      <App
+      <App history={history}
         models={models}
         profiles={profiles}
         settings={settings}
@@ -185,7 +189,7 @@ describe("App with a ChatGPT session", () => {
       .mockRejectedValueOnce(new Error("no browser"))
       .mockResolvedValue();
     render(
-      <App
+      <App history={history}
         models={models}
         profiles={profiles}
         settings={settings}
@@ -218,7 +222,7 @@ describe("App with a ChatGPT session", () => {
       .mockRejectedValueOnce(new Error("locked"))
       .mockResolvedValue([disconnected]);
     render(
-      <App models={models} profiles={profiles} settings={settings} connections={{ ...connections, list }} translation={translation} />,
+      <App history={history} models={models} profiles={profiles} settings={settings} connections={{ ...connections, list }} translation={translation} />,
     );
     const bar = await screen.findByRole("contentinfo", { name: "Connections" });
     expect(bar).toHaveTextContent("The connections could not be read.");
@@ -232,7 +236,7 @@ describe("App with a ChatGPT session", () => {
   });
 
   it("should not take the focus when the first listing arrives", async () => {
-    render(<App models={models} profiles={profiles} settings={settings} connections={connections} translation={translation} />);
+    render(<App history={history} models={models} profiles={profiles} settings={settings} connections={connections} translation={translation} />);
 
     await planBar();
 
@@ -252,7 +256,7 @@ describe("App with a ChatGPT session", () => {
       )
       .mockResolvedValue([disconnected]);
     render(
-      <App
+      <App history={history}
         models={models}
         profiles={profiles}
         settings={settings}
@@ -283,7 +287,7 @@ describe("App with a ChatGPT session", () => {
     const user = userEvent.setup();
     let fail: (reason: Error) => void = () => undefined;
     render(
-      <App
+      <App history={history}
         models={models}
         profiles={profiles}
         settings={settings}
@@ -328,7 +332,7 @@ describe("App with a ChatGPT session", () => {
       .mockResolvedValueOnce([ana])
       .mockResolvedValue([disconnected]);
     render(
-      <App
+      <App history={history}
         models={models}
         profiles={profiles}
         settings={settings}
@@ -369,7 +373,7 @@ describe("App with a ChatGPT session", () => {
     const connect = vi.fn(() => Promise.resolve(planOff));
     const enable = vi.fn(() => Promise.resolve(ana));
     render(
-      <App
+      <App history={history}
         models={models}
         profiles={profiles}
         settings={settings}
@@ -404,7 +408,7 @@ describe("App with a ChatGPT session", () => {
     const user = userEvent.setup();
     const openUsage = vi.fn(() => Promise.resolve());
     render(
-      <App
+      <App history={history}
         models={models}
         profiles={profiles}
         settings={settings}
@@ -438,7 +442,7 @@ describe("App with a ChatGPT session", () => {
   it("should explain an account that may not use its plan without a sign-in", async () => {
     const user = userEvent.setup();
     render(
-      <App
+      <App history={history}
         models={models}
         profiles={profiles}
         settings={settings}
@@ -461,7 +465,7 @@ describe("App with a ChatGPT session", () => {
   it("should keep the account and the message of a temporary failure", async () => {
     const user = userEvent.setup();
     render(
-      <App
+      <App history={history}
         models={models}
         profiles={profiles}
         settings={settings}
@@ -481,7 +485,7 @@ describe("App with a ChatGPT session", () => {
     const user = userEvent.setup();
     let finish: (outcome: "cancelled") => void = () => undefined;
     render(
-      <App
+      <App history={history}
         models={models}
         profiles={profiles}
         settings={settings}
@@ -517,7 +521,7 @@ describe("App with a ChatGPT session", () => {
   it("should say why a sign-in failed", async () => {
     const user = userEvent.setup();
     render(
-      <App
+      <App history={history}
         models={models}
         profiles={profiles}
         settings={settings}
@@ -548,7 +552,7 @@ describe("App without a chosen provider", () => {
     const connect = vi.fn(() => Promise.resolve(ana));
     const activate = vi.fn(() => Promise.resolve());
     render(
-      <App
+      <App history={history}
         models={models}
         profiles={profiles}
         settings={settings}
@@ -589,7 +593,7 @@ describe("App without a chosen provider", () => {
       return Promise.resolve();
     });
     render(
-      <App
+      <App history={history}
         models={models}
         profiles={profiles}
         settings={settings}
@@ -616,7 +620,7 @@ describe("App without a chosen provider", () => {
   it("should say why Ollama could not be used and keep the choice", async () => {
     const user = userEvent.setup();
     render(
-      <App
+      <App history={history}
         models={models}
         profiles={profiles}
         settings={settings}
@@ -645,7 +649,7 @@ describe("App without a chosen provider", () => {
     const connect = vi.fn(() => Promise.resolve(ana));
     const activate = vi.fn(() => Promise.resolve());
     render(
-      <App
+      <App history={history}
         models={models}
         profiles={profiles}
         settings={settings}
@@ -673,7 +677,7 @@ describe("App without a chosen provider", () => {
     const connectOllama = vi.fn(() => Promise.resolve());
     const activate = vi.fn(() => Promise.resolve());
     render(
-      <App
+      <App history={history}
         models={models}
         profiles={profiles}
         settings={settings}
@@ -702,7 +706,7 @@ describe("App without a chosen provider", () => {
     let listed: Connection[] = [];
     const activate = vi.fn(() => Promise.resolve());
     render(
-      <App
+      <App history={history}
         models={models}
         profiles={profiles}
         settings={settings}
@@ -742,7 +746,7 @@ describe("App without a chosen provider", () => {
     const user = userEvent.setup();
     let finish: (outcome: "cancelled") => void = () => undefined;
     render(
-      <App
+      <App history={history}
         models={models}
         profiles={profiles}
         settings={settings}
@@ -779,7 +783,7 @@ describe("App without a chosen provider", () => {
     let listed = [ana];
     let announce: () => void = () => undefined;
     render(
-      <App
+      <App history={history}
         models={models}
         profiles={profiles}
         settings={settings}
@@ -822,7 +826,7 @@ describe("App with Ollama", () => {
   ])("should explain $kind and never mention ChatGPT", async ({ kind, text }) => {
     const user = userEvent.setup();
     render(
-      <App
+      <App history={history}
         models={models}
         profiles={profiles}
         settings={settings}
@@ -846,7 +850,7 @@ describe("App with Ollama", () => {
   it("should not mention ChatGPT when the connections cannot be read again", async () => {
     const user = userEvent.setup();
     render(
-      <App
+      <App history={history}
         models={models}
         profiles={profiles}
         settings={settings}
@@ -871,7 +875,7 @@ describe("App with Ollama", () => {
     let listed = [localOllama];
     let announce: () => void = () => undefined;
     render(
-      <App
+      <App history={history}
         models={models}
         profiles={profiles}
         settings={settings}
@@ -907,7 +911,7 @@ describe("App with Ollama", () => {
     let listed = [localOllama];
     const api = fakeConnections({ list: () => Promise.resolve(listed) });
     render(
-      <App
+      <App history={history}
         models={models}
         profiles={profiles}
         settings={settings}
@@ -935,7 +939,7 @@ describe("App with Ollama", () => {
     let listed = [localOllama];
     let request: AbortSignal | undefined;
     render(
-      <App
+      <App history={history}
         models={models}
         profiles={profiles}
         settings={settings}
@@ -989,7 +993,7 @@ describe("App with a failure older than the first listing", () => {
       .mockImplementation(() => Promise.resolve(listed));
     const api = fakeConnections({ list });
     render(
-      <App
+      <App history={history}
         models={models}
         profiles={profiles}
         settings={settings}
@@ -1024,7 +1028,7 @@ describe("App and Settings", () => {
     let displayName = "Ana Souza";
     const open = vi.fn(() => Promise.resolve());
     render(
-      <App
+      <App history={history}
         models={models}
         profiles={profiles}
         settings={fakeSettings({
@@ -1071,7 +1075,7 @@ describe("App with a model selector", () => {
       }),
     );
     render(
-      <App
+      <App history={history}
         models={fakeModels({ list })}
         profiles={profiles}
         settings={settings}
@@ -1104,7 +1108,7 @@ describe("App with a model selector", () => {
       return Promise.reject(new Error("The models could not be read."));
     });
     render(
-      <App
+      <App history={history}
         models={fakeModels({ list })}
         profiles={profiles}
         settings={settings}
@@ -1142,7 +1146,7 @@ describe("App with a model selector", () => {
         selected: "old",
       });
     render(
-      <App
+      <App history={history}
         models={fakeModels({ list })}
         profiles={profiles}
         settings={settings}
@@ -1167,7 +1171,7 @@ describe("App with a model selector", () => {
   ])("should ask for no models while $name", async ({ account }) => {
     const list = vi.fn(() => Promise.resolve(twoModels));
     render(
-      <App
+      <App history={history}
         models={fakeModels({ list })}
         profiles={profiles}
         settings={settings}
@@ -1192,7 +1196,7 @@ describe("App with profiles", () => {
 
   function renderWith(api: ProfilesApi, translateApi = translation) {
     render(
-      <App
+      <App history={history}
         models={models}
         profiles={api}
         settings={settings}
@@ -1348,6 +1352,7 @@ describe("App with profiles", () => {
     renderWith(rememberingProfiles());
     await screen.findByRole("button", { name: /Voice/ });
 
+    await user.tab();
     await user.tab();
     await user.keyboard("{ArrowRight}{Enter}");
     expect(screen.getByRole("radio", { name: "Improve" })).toBeChecked();

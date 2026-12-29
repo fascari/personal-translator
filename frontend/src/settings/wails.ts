@@ -1,18 +1,39 @@
 import { SettingsService } from "../../bindings/github.com/fascari/personal-translator/internal/desktop";
 import { onStateChange } from "../stateChanges";
-import type { SettingsApi } from "./api";
+import type { SettingsDTO } from "../../bindings/github.com/fascari/personal-translator/internal/desktop";
+import { known } from "../translation/options";
+import { historyChoices, retentions } from "./api";
+import type { Settings, SettingsApi } from "./api";
+
+const unreadable = "The settings could not be read.";
+
+function toSettings(dto: SettingsDTO): Settings {
+  return {
+    ...dto,
+    history: known(historyChoices, dto.history, unreadable),
+    historyRetention: known(retentions, dto.historyRetention, unreadable),
+  };
+}
 
 export const wailsSettingsApi: SettingsApi = {
   async load() {
-    return await SettingsService.Load();
+    return toSettings(await SettingsService.Load());
   },
 
   async saveDisplayName(name) {
-    return await SettingsService.SaveDisplayName(name);
+    return toSettings(await SettingsService.SaveDisplayName(name));
   },
 
   async saveOllamaAddress(address) {
-    return await SettingsService.SaveOllamaAddress(address);
+    return toSettings(await SettingsService.SaveOllamaAddress(address));
+  },
+
+  async saveHistory(isOn) {
+    return toSettings(await SettingsService.SaveHistory(isOn));
+  },
+
+  async saveHistoryRetention(retention) {
+    return toSettings(await SettingsService.SaveHistoryRetention(retention));
   },
 
   async open() {

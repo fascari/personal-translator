@@ -6,6 +6,8 @@ const service = vi.hoisted(() => ({
   Load: vi.fn(),
   SaveDisplayName: vi.fn(),
   SaveOllamaAddress: vi.fn(),
+  SaveHistory: vi.fn(),
+  SaveHistoryRetention: vi.fn(),
   Open: vi.fn(),
 }));
 
@@ -38,6 +40,23 @@ describe("wailsSettingsApi", () => {
     expect(service.SaveDisplayName).toHaveBeenCalledExactlyOnceWith("Bia");
     expect(service.SaveOllamaAddress).toHaveBeenCalledExactlyOnceWith(
       "192.168.1.5",
+    );
+  });
+
+  it("should save the history choices in Go", async () => {
+    const on = { ...savedSettings, history: "on" };
+    const kept = { ...on, historyRetention: "7_days" };
+    service.SaveHistory.mockResolvedValue(on);
+    service.SaveHistoryRetention.mockResolvedValue(kept);
+
+    await expect(wailsSettingsApi.saveHistory(true)).resolves.toEqual(on);
+    await expect(
+      wailsSettingsApi.saveHistoryRetention("7_days"),
+    ).resolves.toEqual(kept);
+
+    expect(service.SaveHistory).toHaveBeenCalledExactlyOnceWith(true);
+    expect(service.SaveHistoryRetention).toHaveBeenCalledExactlyOnceWith(
+      "7_days",
     );
   });
 

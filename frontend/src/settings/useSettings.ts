@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import type { Settings, SettingsApi } from "./api";
+import type { Retention, Settings, SettingsApi } from "./api";
 
 export type SettingsState = ReturnType<typeof useSettings>;
 
@@ -48,5 +48,27 @@ export function useSettings(api: SettingsApi) {
     [api],
   );
 
-  return { settings, hasFailed, reload, saveDisplayName, saveOllamaAddress };
+  const saveHistory = useCallback(
+    async (isOn: boolean) => {
+      setSettings(await api.saveHistory(isOn));
+    },
+    [api],
+  );
+
+  const saveHistoryRetention = useCallback(
+    async (retention: Retention) => {
+      setSettings(await api.saveHistoryRetention(retention));
+    },
+    [api],
+  );
+
+  return {
+    settings,
+    hasFailed,
+    reload,
+    saveDisplayName,
+    saveOllamaAddress,
+    saveHistory,
+    saveHistoryRetention,
+  };
 }

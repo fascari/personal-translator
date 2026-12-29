@@ -83,6 +83,11 @@ export function ResultPane({
               The result could not be copied. Try again.
             </p>
           )}
+          {state.translation.historyFailed && (
+            <p role="alert" className="text-sm">
+              This result could not be saved to the history.
+            </p>
+          )}
           <Producer translation={state.translation} />
         </div>
       )}

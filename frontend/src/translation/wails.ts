@@ -53,7 +53,10 @@ export const wailsTranslationApi: TranslationApi = {
         const { kind, message } = result.failure;
         throw new TranslationError({ kind: toFailureKind(kind), message });
       }
-      return toTranslation(result);
+      return {
+        ...toTranslation(result),
+        ...(result.historyFailed && { historyFailed: true }),
+      };
     } finally {
       stopListening();
     }

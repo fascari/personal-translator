@@ -13,6 +13,8 @@ import type { ConnectionsApi } from "../connections/api";
 import { providerName } from "../connections/providerName";
 import { useConnections } from "../connections/useConnections";
 import type { ConnectionsState } from "../connections/useConnections";
+import type { HistoryApi } from "../history/api";
+import { HistorySettings } from "../history/HistorySettings";
 import type { ProfilesApi } from "../profiles/api";
 import { ProfilesTab } from "../profiles/ProfilesTab";
 import { useProfileEditing } from "../profiles/useProfileEditing";
@@ -24,15 +26,16 @@ import { useSettings } from "./useSettings";
 interface Props {
   api: SettingsApi;
   connections: ConnectionsApi;
+  history: HistoryApi;
   profiles: ProfilesApi;
 }
 
 const tab =
   "cursor-default rounded-md px-3 py-1 text-sm outline-none data-[focus-visible]:ring-2 data-[focus-visible]:ring-accent data-[selected]:bg-surface-muted data-[selected]:font-medium";
 
-export function SettingsView({ api, connections, profiles }: Props) {
-  const { settings, hasFailed, reload, saveDisplayName, saveOllamaAddress } =
-    useSettings(api);
+export function SettingsView({ api, connections, history, profiles }: Props) {
+  const saved = useSettings(api);
+  const { settings, hasFailed, reload } = saved;
   const state = useConnections(connections);
   const editing = useProfileEditing(profiles);
 
@@ -67,11 +70,17 @@ export function SettingsView({ api, connections, profiles }: Props) {
             Profiles
           </Tab>
         </TabList>
-        <TabPanel id="general" className="outline-none">
+        <TabPanel id="general" className="flex flex-col gap-5 outline-none">
           <SavedField
             label="Your name"
             value={settings.displayName}
-            onSave={saveDisplayName}
+            onSave={saved.saveDisplayName}
+          />
+          <HistorySettings
+            api={history}
+            settings={settings}
+            saveHistory={saved.saveHistory}
+            saveRetention={saved.saveHistoryRetention}
           />
         </TabPanel>
         <TabPanel
@@ -83,7 +92,7 @@ export function SettingsView({ api, connections, profiles }: Props) {
             label="Ollama address"
             value={settings.ollamaAddress}
             description={addressNote(settings)}
-            onSave={saveOllamaAddress}
+            onSave={saved.saveOllamaAddress}
           />
         </TabPanel>
         <TabPanel
