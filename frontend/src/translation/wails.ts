@@ -1,11 +1,11 @@
 import { Clipboard, Events } from "@wailsio/runtime";
 import { TranslationsService } from "../../bindings/github.com/fascari/personal-translator/internal/desktop";
 import { providerFailures, TranslationError } from "./api";
-import type { FailureKind, Translation, TranslationApi } from "./api";
+import type { Delta, FailureKind, Translation, TranslationApi } from "./api";
 
 const deltaEvent = "translation:delta";
 
-interface DeltaDTO extends Translation {
+interface DeltaDTO extends Delta {
   requestId: string;
 }
 
@@ -30,7 +30,11 @@ function isDelta(data: unknown): data is DeltaDTO {
   );
 }
 
-function toTranslation({ text, provider, model }: Translation): Translation {
+function toTranslation({
+  text,
+  provider,
+  model,
+}: Pick<Translation, "text" | "provider" | "model">): Translation {
   return { text, provider, model };
 }
 
@@ -40,7 +44,7 @@ export const wailsTranslationApi: TranslationApi = {
     const stopListening = Events.On(deltaEvent, (event) => {
       const data: unknown = event.data;
       if (isDelta(data) && data.requestId === id) {
-        onDelta(toTranslation(data));
+        onDelta({ ...toTranslation(data), attempt: data.attempt ?? 0 });
       }
     });
     try {
@@ -55,12 +59,19 @@ export const wailsTranslationApi: TranslationApi = {
       }).cancelOn(signal);
       if (result.failure) {
         const { kind, message } = result.failure;
-        throw new TranslationError({ kind: toFailureKind(kind), message });
+        throw new TranslationError({
+          kind: toFailureKind(kind),
+          message,
+          otherFailures: result.otherFailures ?? [],
+        });
       }
       return {
         ...toTranslation(result),
         ...(result.historyId > 0 && { historyId: result.historyId }),
         ...(result.historyFailed && { historyFailed: true }),
+        ...(result.otherFailures?.length && {
+          otherFailures: result.otherFailures,
+        }),
       };
     } finally {
       stopListening();

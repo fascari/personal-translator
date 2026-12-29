@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { Button } from "react-aria-components";
-import type { Failure, ShownResult, Translation } from "./api";
+import type { FailedAttempt, Failure, ShownResult, Translation } from "./api";
 import { primaryButton, secondaryButton } from "./buttonStyles";
 import { diffWords } from "./diffWords";
 import type { Change } from "./diffWords";
@@ -121,6 +121,7 @@ export function ResultPane({
       {state.kind === "done" && (
         <div aria-live="off">
           <Producer translation={state.translation} />
+          <OtherFailures failures={state.translation.otherFailures} />
         </div>
       )}
     </section>
@@ -139,13 +140,20 @@ function Content({ state, renderFailure, changes }: ContentProps) {
     case "empty":
       return <p className="text-content-muted">The result appears here</p>;
     case "streaming":
-      return state.partial ? (
+      if (!state.partial) {
+        return (
+          <p className="text-content-muted">Waiting for the first words…</p>
+        );
+      }
+      return state.partial.text === "" ? (
+        <p className="text-content-muted">
+          Trying {state.partial.provider}…
+        </p>
+      ) : (
         <>
           <ResultText>{state.partial.text}</ResultText>
           <Producer translation={state.partial} />
         </>
-      ) : (
-        <p className="text-content-muted">Waiting for the first words…</p>
       );
     case "done":
       return (
@@ -167,20 +175,48 @@ interface FailureNoticeProps {
 
 function FailureNotice({ failure, render }: FailureNoticeProps) {
   return (
-    render(failure) ?? (
-      <p
-        role="alert"
-        className="rounded-lg border border-border bg-surface-muted p-3 text-sm"
-      >
-        {failure.message}
-      </p>
-    )
+    <>
+      {render(failure) ?? (
+        <p
+          role="alert"
+          className="rounded-lg border border-border bg-surface-muted p-3 text-sm"
+        >
+          {failure.message}
+        </p>
+      )}
+      <OtherFailures failures={failure.otherFailures} />
+    </>
+  );
+}
+
+function OtherFailures({
+  failures = [],
+}: {
+  failures?: readonly FailedAttempt[] | undefined;
+}) {
+  if (failures.length === 0) {
+    return null;
+  }
+  return (
+    <ul aria-label="Also tried" className="text-xs text-content-muted">
+      {failures.map(({ provider, model, message }) => (
+        <li key={`${provider} ${model}`}>
+          {`${[provider, model].filter(Boolean).join(", ")} did not answer. ${message}`}
+        </li>
+      ))}
+    </ul>
   );
 }
 
 function ResultText({ children }: { children: ReactNode }) {
   return (
-    <p className="min-h-0 flex-1 overflow-y-auto text-lg break-words whitespace-pre-wrap select-text">
+    <p
+      role="group"
+      aria-label="Result text"
+      // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the arrow keys can only scroll a long result that has the focus
+      tabIndex={0}
+      className="min-h-0 flex-1 overflow-y-auto rounded-md text-lg break-words whitespace-pre-wrap outline-none select-text focus-visible:ring-2 focus-visible:ring-accent"
+    >
       {children}
     </p>
   );

@@ -29,6 +29,21 @@ export interface Translation {
   historyId?: number;
   /** The history is on and could not keep this result. */
   historyFailed?: boolean;
+  /** The providers that could not answer before this one. */
+  otherFailures?: FailedAttempt[];
+}
+
+export interface FailedAttempt {
+  provider: string;
+  /** Empty when it failed before a model was chosen. */
+  model: string;
+  message: string;
+}
+
+/** One piece of a result that is still arriving. */
+export interface Delta extends Translation {
+  /** Counts the providers tried before. A new number starts the text again. */
+  attempt?: number;
 }
 
 export interface ShownResult {
@@ -67,22 +82,26 @@ export type FailureKind = (typeof providerFailures)[number] | "other";
 export interface Failure {
   kind: FailureKind;
   message: string;
+  /** What happened with the other providers the app tried. */
+  otherFailures?: FailedAttempt[];
 }
 
 export class TranslationError extends Error {
   readonly kind: FailureKind;
+  readonly otherFailures: FailedAttempt[];
 
-  constructor({ kind, message }: Failure) {
+  constructor({ kind, message, otherFailures = [] }: Failure) {
     super(message);
     this.name = "TranslationError";
     this.kind = kind;
+    this.otherFailures = otherFailures;
   }
 }
 
 export interface TranslationApi {
   translate(
     request: TranslationRequest,
-    onDelta: (delta: Translation) => void,
+    onDelta: (delta: Delta) => void,
     signal: AbortSignal,
   ): Promise<Translation>;
   copy(text: string): Promise<void>;

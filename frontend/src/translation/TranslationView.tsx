@@ -24,6 +24,15 @@ function isComposing(event: KeyboardEvent): boolean {
   return event.isComposing || event.keyCode === compositionKeyCode;
 }
 
+/** The refine box, dialogs and open lists do something else with Enter. */
+function hasOwnEnter(target: EventTarget | null): boolean {
+  return (
+    target instanceof Element &&
+    target.closest("form input, [role=dialog], [role=alertdialog], [role=listbox], [role=menu]") !==
+      null
+  );
+}
+
 function findLanguageProblem(
   spoken: Language | undefined,
   target: Language,
@@ -150,6 +159,33 @@ export function TranslationView({
     }
   };
 
+  const run = () => {
+    if (canRun) {
+      send(operation);
+    }
+  };
+  useEffect(() => {
+    const onRunKey = (event: KeyboardEvent) => {
+      const isRunKey = event.metaKey && event.key === "Enter";
+      if (
+        !isRunKey ||
+        event.repeat ||
+        isComposing(event) ||
+        session === null ||
+        hasOwnEnter(event.target)
+      ) {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      run();
+    };
+    // On the way down, or the focused button would also take the Enter as a press.
+    window.addEventListener("keydown", onRunKey, true);
+    return () => {
+      window.removeEventListener("keydown", onRunKey, true);
+    };
+  });
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || event.repeat || isComposing(event)) {
@@ -183,11 +219,7 @@ export function TranslationView({
         composer={composer}
         detected={detected}
         canRun={canRun}
-        onRun={() => {
-          if (canRun) {
-            send(operation);
-          }
-        }}
+        onRun={run}
         canImprove={canImprove}
         onImprove={() => {
           send("improve");

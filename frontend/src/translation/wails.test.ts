@@ -104,6 +104,7 @@ describe("wailsTranslationApi", () => {
       const piece = { provider: "ChatGPT", model: "Model A" };
       emit({ data: { ...piece, requestId: "another", text: "no" } });
       emit({ data: { ...piece, requestId: sent.id, text: "Hey" } });
+      emit({ data: { ...piece, requestId: sent.id, text: "Oh", attempt: 2 } });
       emit({ data: null });
       return call(Promise.resolve(result));
     });
@@ -121,11 +122,11 @@ describe("wailsTranslationApi", () => {
       ...request,
       id: expect.any(String) as string,
     });
-    expect(onDelta).toHaveBeenCalledExactlyOnceWith({
-      text: "Hey",
-      provider: "ChatGPT",
-      model: "Model A",
-    });
+    const shown = { provider: "ChatGPT", model: "Model A" };
+    expect(onDelta.mock.calls).toEqual([
+      [{ ...shown, text: "Hey", attempt: 0 }],
+      [{ ...shown, text: "Oh", attempt: 2 }],
+    ]);
     expect(off).toHaveBeenCalledOnce();
   });
 
@@ -179,6 +180,29 @@ describe("wailsTranslationApi", () => {
       wailsTranslationApi.translate(request, vi.fn(), signal),
     ).rejects.toMatchObject({ kind, message: "It failed." });
     expect(off).toHaveBeenCalledOnce();
+  });
+
+  it("should pass on which providers could not answer", async () => {
+    const otherFailures = [
+      { provider: "ChatGPT", model: "", message: "The limit was reached." },
+    ];
+    service.Translate.mockReturnValueOnce(
+      call(Promise.resolve({ ...result, otherFailures })),
+    ).mockReturnValueOnce(
+      call(
+        Promise.resolve({
+          otherFailures,
+          failure: { kind: "not_running", message: "It failed." },
+        }),
+      ),
+    );
+
+    await expect(
+      wailsTranslationApi.translate(request, vi.fn(), signal),
+    ).resolves.toEqual({ ...result, otherFailures });
+    await expect(
+      wailsTranslationApi.translate(request, vi.fn(), signal),
+    ).rejects.toMatchObject({ kind: "not_running", otherFailures });
   });
 
   it("should tie the call to the signal that cancels it", async () => {

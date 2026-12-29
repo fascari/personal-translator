@@ -71,14 +71,6 @@ export function SourcePane({
       <TextField
         value={text}
         onChange={onChange}
-        onKeyDown={(event) => {
-          if (event.metaKey && event.key === "Enter") {
-            event.preventDefault();
-            onRun();
-            return;
-          }
-          event.continuePropagation();
-        }}
         className="flex min-h-0 flex-1 flex-col"
       >
         <Label className="sr-only">Source text</Label>

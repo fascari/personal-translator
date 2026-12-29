@@ -2,11 +2,13 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type {
+  Delta,
   Translation,
   TranslationApi,
   TranslationRequest,
 } from "./api";
 import { neutral } from "../fakeApis";
+import { TranslationError } from "./api";
 import { OperationSelector } from "./OperationSelector";
 import { TranslationView as View } from "./TranslationView";
 import type { Operation } from "./options";
@@ -15,11 +17,16 @@ import { useComposer } from "./useComposer";
 interface ViewProps {
   api: TranslationApi;
   operation?: Operation;
+  session?: string | null;
 }
 
-function TranslationView({ api, operation = "translate" }: ViewProps) {
+function TranslationView({
+  api,
+  operation = "translate",
+  session,
+}: ViewProps) {
   const composer = useComposer({ ...neutral, defaultOperation: operation });
-  return <View api={api} composer={composer} />;
+  return <View api={api} composer={composer} session={session} />;
 }
 
 const result: Translation = {
@@ -33,6 +40,7 @@ interface Call {
   text: string;
   signal: AbortSignal;
   emit: (text: string) => void;
+  emitFrom: (delta: Delta) => void;
   resolve: (translation: Translation) => void;
   reject: (reason: unknown) => void;
 }
@@ -53,6 +61,7 @@ function controlledApi() {
           emit: (piece) => {
             onDelta({ ...result, text: piece });
           },
+          emitFrom: onDelta,
           resolve,
           reject,
         });
@@ -90,6 +99,133 @@ function output() {
 }
 
 describe("TranslationView", () => {
+  it("should run once with Cmd+Enter from anywhere but the refine box", async () => {
+    const user = userEvent.setup();
+    const { api, calls, copied, last } = controlledApi();
+    render(<TranslationView api={api} />);
+    await user.type(source(), "Oi");
+    screen.getByRole("button", { name: "Clear" }).focus();
+
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    expect(calls).toHaveLength(1);
+    expect(source()).toHaveValue("Oi");
+    await finish(last());
+    screen.getByRole("button", { name: "Copy" }).focus();
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    expect(calls).toHaveLength(2);
+    expect(copied).not.toHaveBeenCalled();
+    await finish(last());
+    screen.getByRole("button", { name: "Shorter" }).focus();
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+    expect(calls).toHaveLength(3);
+    expect(last().request).not.toHaveProperty("refinement");
+    await finish(last());
+    screen.getByRole("textbox", { name: "Refine the result" }).focus();
+    await user.keyboard("{Meta>}{Enter}{/Meta}");
+
+    expect(calls).toHaveLength(3);
+  });
+
+  it.each([
+    { reason: "a held key", session: "ana", key: { repeat: true } },
+    { reason: "text being composed", session: "ana", key: { isComposing: true } },
+    { reason: "no provider", session: null, key: {} },
+  ])("should not run with Cmd+Enter for $reason", async ({ session, key }) => {
+    const user = userEvent.setup();
+    const { api, calls } = controlledApi();
+    render(<TranslationView api={api} session={session} />);
+    await user.type(source(), "Oi");
+
+    fireEvent.keyDown(source(), { key: "Enter", metaKey: true, ...key });
+
+    expect(calls).toHaveLength(0);
+  });
+
+  it("should let the keyboard reach the result to scroll it", async () => {
+    const user = userEvent.setup();
+    const { api, last } = controlledApi();
+    render(<TranslationView api={api} />);
+    await user.type(source(), "Oi");
+    await press(user, "Translate");
+    await finish(last());
+    screen.getByRole("button", { name: "Copy" }).focus();
+
+    await user.tab({ shift: true });
+
+    expect(screen.getByText(result.text)).toHaveFocus();
+  });
+
+  it("should drop the partial text when another provider takes over", async () => {
+    const user = userEvent.setup();
+    const { api, last } = controlledApi();
+    render(<TranslationView api={api} />);
+    await user.type(source(), "Oi");
+    await press(user, "Translate");
+    act(() => {
+      last().emit("Partial");
+    });
+    expect(output()).toHaveTextContent("Partial");
+
+    act(() => {
+      last().emitFrom({ text: "", provider: "Ollama", model: "b", attempt: 1 });
+    });
+    expect(output()).not.toHaveTextContent("Partial");
+    expect(output()).toHaveTextContent("Trying Ollama…");
+    act(() => {
+      last().emitFrom({
+        text: "Hey",
+        provider: "Ollama",
+        model: "b",
+        attempt: 1,
+      });
+    });
+    expect(output()).toHaveTextContent("Hey");
+    await act(async () => {
+      last().resolve({
+        text: "Hey",
+        provider: "Ollama",
+        model: "b",
+        otherFailures: [
+          { provider: "ChatGPT", model: "a", message: "The limit was reached." },
+        ],
+      });
+      await Promise.resolve();
+    });
+
+    expect(output()).toHaveTextContent("Ollama, b");
+    expect(
+      screen.getByRole("list", { name: "Also tried" }),
+    ).toHaveTextContent("ChatGPT, a did not answer. The limit was reached.");
+  });
+
+  it("should say what happened with each provider when all fail", async () => {
+    const user = userEvent.setup();
+    const { api, last } = controlledApi();
+    render(<TranslationView api={api} />);
+    await user.type(source(), "Oi");
+    await press(user, "Translate");
+
+    await act(async () => {
+      last().reject(
+        new TranslationError({
+          kind: "usage_limit",
+          message: "The limit was reached.",
+          otherFailures: [
+            { provider: "Ollama", model: "b", message: "It is not running." },
+          ],
+        }),
+      );
+      await Promise.resolve();
+    });
+
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "The limit was reached.",
+    );
+    expect(
+      screen.getByRole("list", { name: "Also tried" }),
+    ).toHaveTextContent("Ollama, b did not answer. It is not running.");
+  });
+
   it("should stream the result and name who produced it", async () => {
     const user = userEvent.setup();
     const { api, calls, last } = controlledApi();

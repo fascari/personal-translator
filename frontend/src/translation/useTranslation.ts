@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { errorMessage } from "../errorMessage";
 import { TranslationError } from "./api";
 import type {
+  Delta,
   Failure,
   ShownResult,
   Translation,
@@ -25,7 +26,7 @@ export type TranslationState =
   | {
       kind: "streaming";
       isRefining: boolean;
-      partial?: Translation;
+      partial?: Delta;
       previous?: Done;
     }
   | Done
@@ -38,11 +39,12 @@ interface CopyOutcome {
   result: Done;
 }
 
-function append(state: TranslationState, delta: Translation): TranslationState {
+function append(state: TranslationState, delta: Delta): TranslationState {
   if (state.kind !== "streaming") {
     return state;
   }
-  const text = (state.partial?.text ?? "") + delta.text;
+  const isSameAttempt = state.partial?.attempt === delta.attempt;
+  const text = (isSameAttempt ? (state.partial?.text ?? "") : "") + delta.text;
   return { ...state, partial: { ...delta, text } };
 }
 
@@ -60,6 +62,9 @@ function toFailure(error: unknown): Failure {
       error,
       "The request could not be completed. Try again.",
     ),
+    ...(error instanceof TranslationError && {
+      otherFailures: error.otherFailures,
+    }),
   };
 }
 
