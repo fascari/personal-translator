@@ -31,11 +31,11 @@ Run `task check` before reporting any change as done. Inside `frontend/`, `pnpm 
 ```
 main.go             boots only: logger, composition, Wails run
 internal/desktop/   the composition and the services bound to the frontend
-internal/translate/ provider-agnostic requests: Translate, Improve and Explain, tones, the versioned prompt, failure classes
+internal/translate/ provider-agnostic requests: Translate, Improve and Explain, tones, refining a result, the versioned prompt, failure classes
 internal/profile/   voice profiles: the versioned JSON document, embedded built-ins, the SQLite store
 internal/openai/    Sign in with ChatGPT: the flow, loopback callback, ID token checks, accounts, token refresh, sign-out. Model list and Responses streaming
 internal/ollama/    Ollama over its native API: address rules, detection, local models, chat streaming
-internal/history/   opt-in history of results: saving only while it is on, full-text search, retention, erasing from disk
+internal/history/   opt-in history of results: saving only while it is on, ratings, full-text search, retention, erasing from disk
 internal/routing/   billing policy: which billing classes a request may use
 internal/connection/ provider-agnostic connections table, with the model chosen for each
 internal/database/  app.db: WAL, 0600, embedded SQL migrations run by goose

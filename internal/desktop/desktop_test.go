@@ -121,7 +121,8 @@ func TestNewAppOptions_ShouldApplyTheHistoryRetentionWhenItStarts(t *testing.T) 
 		entries := history.NewStore(db, func() time.Time {
 			return time.Now().AddDate(0, 0, -age)
 		}, historySwitch(true))
-		require.NoError(t, entries.SaveIfEnabled(t.Context(), history.Entry{Source: fmt.Sprintf("%d days", age)}))
+		_, err := entries.SaveIfEnabled(t.Context(), history.Entry{Source: fmt.Sprintf("%d days", age)})
+		require.NoError(t, err)
 	}
 	require.NoError(t, db.Close())
 
@@ -254,6 +255,8 @@ func TestNewAppOptions_ShouldTranslateWithOllamaOnceItIsConnected(t *testing.T) 
 		Text:     resultText,
 		Provider: "Ollama",
 		Model:    "Model B",
+
+		HistoryID: page.Entries[0].ID,
 	}, got)
 	for _, change := range []string{"the connection", "the profile", "the history choice"} {
 		select {

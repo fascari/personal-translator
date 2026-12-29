@@ -9,5 +9,6 @@
   "provider": "Provider B",
   "model": "Model A",
   "source": "SOURCE TEXT",
-  "result": "RESULT TEXT"
+  "result": "RESULT TEXT",
+  "rating": ""
 }

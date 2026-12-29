@@ -91,7 +91,7 @@ func TestOpen_ShouldMigrateEmptyDatabase(t *testing.T) {
 		"profiles",
 		"settings",
 	}, tableNames(t, db))
-	require.Equal(t, 5, schemaVersion(t, db))
+	require.Equal(t, 6, schemaVersion(t, db))
 	require.Equal(t, "wal", pragma(t, db, "journal_mode"))
 	require.Equal(t, "1", pragma(t, db, "secure_delete"))
 }
@@ -192,9 +192,37 @@ func TestOpen_ShouldKeepDataWhenReopened(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, "urn:uuid:keep", value)
 			require.Subset(t, tableNames(t, second), []string{"profiles", "history_entries", "history_search"})
-			require.Equal(t, 5, schemaVersion(t, second))
+			require.Equal(t, 6, schemaVersion(t, second))
 		})
 	}
+}
+
+func TestOpen_ShouldKeepTheHistoryFromBeforeRatings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "app.db")
+	first, err := Open(t.Context(), path)
+	require.NoError(t, err)
+	_, err = first.ExecContext(t.Context(), `
+		ALTER TABLE history_entries DROP COLUMN rating;
+		DELETE FROM goose_db_version WHERE version_id > 5;
+		INSERT INTO history_entries
+			(created_at, operation, source_language, target_language, tone, profile, provider, model, source, result)
+		VALUES (1, 'translate', 'pt-BR', 'en-US', 'casual', 'Ana', 'ChatGPT', 'Model A', 'oi', 'hey');
+	`)
+	require.NoError(t, err)
+	require.NoError(t, first.Close())
+
+	second, err := Open(t.Context(), path)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		require.NoError(t, second.Close())
+	})
+
+	var row string
+	err = second.QueryRowContext(t.Context(), `
+		SELECT json_array(id, created_at, operation, source_language, target_language, tone, profile, provider, model, source, result, rating)
+		FROM history_entries`).Scan(&row)
+	require.NoError(t, err)
+	require.JSONEq(t, `[1,1,"translate","pt-BR","en-US","casual","Ana","ChatGPT","Model A","oi","hey",""]`, row)
 }
 
 func TestOpen_ShouldRefuseDatabaseFromNewerVersion(t *testing.T) {
@@ -212,7 +240,7 @@ func TestOpen_ShouldRefuseDatabaseFromNewerVersion(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, ErrNewerSchema{
 		Found: 99,
-		Known: 5,
+		Known: 6,
 	}, newer)
 }
 

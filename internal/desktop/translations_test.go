@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -38,6 +39,8 @@ var (
 	translationStream []byte
 	//go:embed testdata/translation_request.json
 	translationBody string
+	//go:embed testdata/refined_instructions.txt
+	refinedInstructions string
 )
 
 type (
@@ -396,7 +399,7 @@ func TestTranslationDTO_ShouldKeepTheNamesTheFrontendReads(t *testing.T) {
 	})
 
 	require.NoError(t, err)
-	require.JSONEq(t, `{"text":"","provider":"","model":"","historyFailed":false,"cancelled":false,"failure":{"kind":"usage_limit","message":"The limit was reached."}}`, string(encoded))
+	require.JSONEq(t, `{"text":"","provider":"","model":"","historyId":0,"historyFailed":false,"cancelled":false,"failure":{"kind":"usage_limit","message":"The limit was reached."}}`, string(encoded))
 }
 
 func TestTranslationsService_Translate_ShouldKeepDiagnosticsOutOfAReleaseLog(t *testing.T) {
@@ -411,6 +414,104 @@ func TestTranslationsService_Translate_ShouldKeepDiagnosticsOutOfAReleaseLog(t *
 	require.Contains(t, h.logs.String(), "The usage limit of this account was reached.")
 	for _, diagnostic := range []string{"answered 429", "subscription_sharing", "request id"} {
 		require.NotContains(t, h.logs.String(), diagnostic)
+	}
+}
+
+func refinedRequest(shown TranslationDTO, instruction string) TranslationRequestDTO {
+	request := translationRequest()
+	request.Tone = "formal"
+	request.Refinement = &RefinementDTO{
+		HistoryID:   shown.HistoryID,
+		Previous:    shown.Text,
+		Instruction: instruction,
+	}
+	return request
+}
+
+func TestTranslationsService_Translate_ShouldRefineWithOneRequestAndNoEarlierTurn(t *testing.T) {
+	h := newHistoryHarness(t, true)
+	var prompts []translate.Prompt
+	answer := func(text string) {
+		h.translations.service.translator = translate.New(fakeGenerator{
+			provider: "Provider B",
+			pieces:   []string{text},
+			prompts:  &prompts,
+		})
+	}
+	answer("FIRST")
+	first := h.translations.service.Translate(t.Context(), translationRequest())
+	require.NoError(t, h.service.Rate(t.Context(), first.HistoryID, "liked"))
+	want := h.list(t)
+	answer("SECOND")
+	second := h.translations.service.Translate(t.Context(), refinedRequest(first, "drop the hey"))
+	answer("THIRD")
+	prompts = nil
+
+	third := h.translations.service.Translate(t.Context(), refinedRequest(second, "make it drier"))
+
+	require.Equal(t, TranslationDTO{
+		Text:     "THIRD",
+		Provider: "Provider B",
+		Model:    "Model A",
+
+		HistoryID: first.HistoryID,
+	}, third)
+	require.Equal(t, []translate.Prompt{
+		{
+			Instructions: strings.TrimSuffix(refinedInstructions, "\n"),
+			Input:        "<text_to_transform>\nSOURCE TEXT\n</text_to_transform>\n\n<previous_result>\nSECOND\n</previous_result>\n\n<refinement>\nmake it drier\n</refinement>",
+		},
+	}, prompts)
+	want.Entries[0].Tone = "formal"
+	want.Entries[0].Result = "THIRD"
+	want.Entries[0].Rating = ""
+	require.Equal(t, want, h.list(t))
+	for _, private := range []string{"SECOND", "make it drier"} {
+		require.NotContains(t, h.translations.logs.String(), private)
+	}
+}
+
+func TestTranslationsService_Translate_ShouldKeepTheEntryWhenARefinementDoesNotFinish(t *testing.T) {
+	tests := []struct {
+		name        string
+		cancel      bool
+		instruction string
+		want        TranslationDTO
+	}{
+		{
+			name:        "should keep it when cancelled",
+			cancel:      true,
+			instruction: "shorter",
+			want:        TranslationDTO{Cancelled: true},
+		},
+		{
+			name:        "should keep it when the change is too long",
+			instruction: strings.Repeat("a", 301),
+			want: TranslationDTO{
+				Failure: &TranslationFailureDTO{
+					Kind:    "other",
+					Message: "The change can have at most 300 characters.",
+				},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := newHistoryHarness(t, true)
+			shown := h.translations.service.Translate(t.Context(), translationRequest())
+			require.NoError(t, h.service.Rate(t.Context(), shown.HistoryID, "liked"))
+			want := h.list(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			if tt.cancel {
+				h.translations.onEmit = cancel
+			}
+
+			got := h.translations.service.Translate(ctx, refinedRequest(shown, tt.instruction))
+
+			require.Equal(t, tt.want, got)
+			require.Equal(t, want, h.list(t))
+		})
 	}
 }
 

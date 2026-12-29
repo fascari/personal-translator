@@ -38,16 +38,15 @@ type (
 		path        string
 		preferences *fakePreferences
 		now         time.Time
-		lastID      int64
 	}
 )
 
 func (f *fakePreferences) SavesHistory(context.Context) (bool, error) {
-	isOn := f.isOn
+	isOn, err := f.isOn, f.err
 	if f.onRead != nil {
 		f.onRead()
 	}
-	return isOn, f.err
+	return isOn, err
 }
 
 func openStore(t *testing.T) *storeHarness {
@@ -73,9 +72,9 @@ func openStore(t *testing.T) *storeHarness {
 func (h *storeHarness) save(t *testing.T, e Entry) Entry {
 	t.Helper()
 
-	require.NoError(t, h.store.SaveIfEnabled(t.Context(), e))
-	h.lastID++
-	e.ID = h.lastID
+	id, err := h.store.SaveIfEnabled(t.Context(), e)
+	require.NoError(t, err)
+	e.ID = id
 	e.CreatedAt = h.now
 	return e
 }
@@ -115,8 +114,10 @@ func TestStore_SaveIfEnabled_ShouldStoreNothingWhenOff(t *testing.T) {
 	h := openStore(t)
 	h.preferences.isOn = false
 
-	require.NoError(t, h.store.SaveIfEnabled(t.Context(), translatedEntry("oi")))
+	id, err := h.store.SaveIfEnabled(t.Context(), translatedEntry("oi"))
 
+	require.NoError(t, err)
+	require.Zero(t, id)
 	require.Empty(t, h.list(t, ""))
 }
 
@@ -126,18 +127,89 @@ func TestStore_SaveIfEnabled_ShouldStoreNothingWhenTurnedOffMeanwhile(t *testing
 		h.preferences.isOn = false
 	}
 
-	require.NoError(t, h.store.SaveIfEnabled(t.Context(), translatedEntry(secretWord)))
+	id, err := h.store.SaveIfEnabled(t.Context(), translatedEntry(secretWord))
 
+	require.NoError(t, err)
+	require.Zero(t, id)
 	require.Empty(t, h.list(t, ""))
 	require.Empty(t, h.list(t, secretWord))
-	require.False(t, h.isOnDisk(t, secretWord))
+	require.False(t, h.hasSecretOnDisk(t))
 }
 
 func TestStore_SaveIfEnabled_ShouldStoreNothingWhenTheSettingIsUnreadable(t *testing.T) {
 	h := openStore(t)
 	h.preferences.err = errPreferences
 
-	err := h.store.SaveIfEnabled(t.Context(), translatedEntry("oi"))
+	_, err := h.store.SaveIfEnabled(t.Context(), translatedEntry("oi"))
+
+	require.ErrorIs(t, err, errPreferences)
+	require.Empty(t, h.list(t, ""))
+}
+
+func TestStore_SaveIfEnabled_ShouldReplaceAnEntryAndItsRating(t *testing.T) {
+	h := openStore(t)
+	other := h.save(t, translatedEntry("um"))
+	old := translatedEntry("dois")
+	old.Result = secretWord
+	old = h.save(t, old)
+	require.NoError(t, h.store.Rate(t.Context(), old.ID, Liked))
+	refined := old
+	refined.Tone = "formal"
+	refined.Profile = "Neutral"
+	refined.Provider = "Ollama"
+	refined.Model = "Model B"
+	refined.Result = "shorter"
+	refined.Rating = Liked
+
+	id, err := h.store.SaveIfEnabled(t.Context(), refined)
+
+	refined.Rating = Unrated
+	require.NoError(t, err)
+	require.Equal(t, old.ID, id)
+	require.Equal(t, []Entry{refined, other}, h.list(t, ""))
+	require.Equal(t, []Entry{refined}, h.list(t, "shorter"))
+	require.Empty(t, h.list(t, secretWord))
+	require.False(t, h.hasSecretOnDisk(t))
+}
+
+func TestStore_SaveIfEnabled_ShouldAddAnEntryInPlaceOfOneThatIsGone(t *testing.T) {
+	h := openStore(t)
+	gone := h.save(t, translatedEntry("oi"))
+	require.NoError(t, h.store.Delete(t.Context(), gone.ID))
+
+	id, err := h.store.SaveIfEnabled(t.Context(), gone)
+
+	require.NoError(t, err)
+	require.NotEqual(t, gone.ID, id)
+	gone.ID = id
+	require.Equal(t, []Entry{gone}, h.list(t, ""))
+}
+
+func TestStore_SaveIfEnabled_ShouldReplaceNothingWhenTurnedOff(t *testing.T) {
+	h := openStore(t)
+	saved := h.save(t, translatedEntry("oi"))
+	refined := saved
+	refined.Result = "shorter"
+
+	h.preferences.onRead = func() {
+		h.preferences.isOn = false
+	}
+	for range 2 {
+		id, err := h.store.SaveIfEnabled(t.Context(), refined)
+
+		require.NoError(t, err)
+		require.Zero(t, id)
+		require.Equal(t, []Entry{saved}, h.list(t, ""))
+	}
+}
+
+func TestStore_SaveIfEnabled_ShouldStoreNothingWhenTheSecondReadFails(t *testing.T) {
+	h := openStore(t)
+	h.preferences.onRead = func() {
+		h.preferences.err = errPreferences
+	}
+
+	_, err := h.store.SaveIfEnabled(t.Context(), translatedEntry("oi"))
 
 	require.ErrorIs(t, err, errPreferences)
 	require.Empty(t, h.list(t, ""))
@@ -234,6 +306,33 @@ func TestStore_List_ShouldContinueWhereThePageEnded(t *testing.T) {
 	}
 }
 
+func TestStore_Rate_ShouldChangeOnlyItsEntry(t *testing.T) {
+	h := openStore(t)
+	other := h.save(t, translatedEntry("um"))
+	rated := h.save(t, translatedEntry("dois"))
+
+	for _, rating := range []Rating{Liked, Disliked, Unrated} {
+		require.NoError(t, h.store.Rate(t.Context(), rated.ID, rating))
+
+		rated.Rating = rating
+		require.Equal(t, []Entry{rated, other}, h.list(t, ""))
+	}
+}
+
+func TestStore_Rate_ShouldChangeNothingWhenRefused(t *testing.T) {
+	h := openStore(t)
+	saved := h.save(t, translatedEntry("oi"))
+	require.NoError(t, h.store.Rate(t.Context(), saved.ID, Liked))
+	saved.Rating = Liked
+
+	unknownErr := h.store.Rate(t.Context(), saved.ID, "adored")
+	goneErr := h.store.Rate(t.Context(), saved.ID+1, Disliked)
+
+	require.ErrorIs(t, unknownErr, ErrUnknownRating)
+	require.ErrorIs(t, goneErr, ErrNotFound)
+	require.Equal(t, []Entry{saved}, h.list(t, ""))
+}
+
 func TestStore_Delete_ShouldRemoveOnlyItsEntry(t *testing.T) {
 	h := openStore(t)
 	first := h.save(t, translatedEntry("um"))
@@ -286,24 +385,24 @@ func TestStore_ShouldLeaveNoDeletedTextOnDisk(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			h := openStore(t)
 			h.save(t, translatedEntry("a "+secretWord+" caiu"))
-			require.True(t, h.isOnDisk(t, secretWord))
+			require.True(t, h.hasSecretOnDisk(t))
 
 			require.NoError(t, tt.remove(h, t.Context()))
 
-			require.False(t, h.isOnDisk(t, secretWord))
+			require.False(t, h.hasSecretOnDisk(t))
 			require.Empty(t, h.list(t, ""))
 			require.Empty(t, h.list(t, secretWord))
 		})
 	}
 }
 
-func (h *storeHarness) isOnDisk(t *testing.T, text string) bool {
+func (h *storeHarness) hasSecretOnDisk(t *testing.T) bool {
 	t.Helper()
 
 	for _, suffix := range []string{"", "-wal"} {
 		content, err := os.ReadFile(h.path + suffix)
 		require.NoError(t, err)
-		if bytes.Contains(content, []byte(text)) {
+		if bytes.Contains(content, []byte(secretWord)) {
 			return true
 		}
 	}

@@ -28,6 +28,7 @@ type (
 		Model          string `json:"model"`
 		Source         string `json:"source"`
 		Result         string `json:"result"`
+		Rating         string `json:"rating"`
 	}
 
 	HistoryPageDTO struct {
@@ -72,6 +73,18 @@ func (s *HistoryService) List(ctx context.Context, q HistoryQueryDTO) (HistoryPa
 	return listed, nil
 }
 
+func (s *HistoryService) Rate(ctx context.Context, id int64, rating string) error {
+	err := s.entries.Rate(ctx, id, history.Rating(rating))
+	if errors.Is(err, history.ErrNotFound) {
+		return userMessage("This result is no longer in the history.")
+	}
+	if err != nil {
+		s.logger.Error("rate a history entry", "error", err)
+		return userMessage("The rating could not be saved. Try again.")
+	}
+	return nil
+}
+
 func (s *HistoryService) Delete(ctx context.Context, id int64) error {
 	err := s.entries.Delete(ctx, id)
 	if err != nil && !errors.Is(err, history.ErrNotFound) {
@@ -114,5 +127,6 @@ func newHistoryEntryDTO(e history.Entry) HistoryEntryDTO {
 		Model:          e.Model,
 		Source:         e.Source,
 		Result:         e.Result,
+		Rating:         string(e.Rating),
 	}
 }

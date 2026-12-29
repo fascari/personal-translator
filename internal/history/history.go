@@ -2,6 +2,7 @@ package history
 
 import (
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -10,10 +11,15 @@ const (
 	NinetyDays Retention = "90_days"
 	ThirtyDays Retention = "30_days"
 	SevenDays  Retention = "7_days"
+
+	Unrated  Rating = ""
+	Liked    Rating = "liked"
+	Disliked Rating = "disliked"
 )
 
 type (
 	Retention string
+	Rating    string
 
 	// Entry holds the names of its profile, provider and model as plain text, because it outlives all three.
 	Entry struct {
@@ -28,8 +34,16 @@ type (
 		Model          string
 		Source         string
 		Result         string
+		Rating         Rating
 	}
 )
+
+func (r Rating) validate() error {
+	if !slices.Contains([]Rating{Unrated, Liked, Disliked}, r) {
+		return fmt.Errorf("rating %q: %w", r, ErrUnknownRating)
+	}
+	return nil
+}
 
 func (r Retention) Validate() error {
 	_, err := r.days()

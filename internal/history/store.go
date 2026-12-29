@@ -15,7 +15,7 @@ const (
 	pageSize = 50
 
 	selectColumns = `
-		SELECT id, created_at, operation, source_language, target_language, tone, profile, provider, model, source, result
+		SELECT id, created_at, operation, source_language, target_language, tone, profile, provider, model, source, result, rating
 		FROM history_entries`
 )
 
@@ -49,31 +49,77 @@ func NewStore(db *sql.DB, now func() time.Time, preferences Preferences) Store {
 	}
 }
 
-func (s Store) SaveIfEnabled(ctx context.Context, e Entry) error {
+// SaveIfEnabled replaces the entry that e.ID names while it exists, so refining does not add one for each step.
+// It returns no id while the history is off, because there is no entry to rate.
+func (s Store) SaveIfEnabled(ctx context.Context, e Entry) (id int64, err error) {
 	isOn, err := s.preferences.SavesHistory(ctx)
 	if err != nil {
-		return fmt.Errorf("reading whether to save history: %w", err)
+		return 0, fmt.Errorf("reading whether to save history: %w", err)
 	}
 	if !isOn {
-		return nil
+		return 0, nil
 	}
-	if err := s.saveWhileEnabled(ctx, e); err != nil {
-		return fmt.Errorf("saving a history entry: %w", err)
+	id, err = s.saveWhileEnabled(ctx, e)
+	if err != nil {
+		return 0, fmt.Errorf("saving a history entry: %w", err)
 	}
-	return nil
+	return id, nil
 }
 
-func (s Store) saveWhileEnabled(ctx context.Context, e Entry) error {
+func (s Store) saveWhileEnabled(ctx context.Context, e Entry) (int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
-		return err
+		return 0, err
 	}
 	// Does nothing after a commit, and otherwise the original error matters more.
 	defer func() {
 		_ = tx.Rollback()
 	}()
 
-	_, err = tx.ExecContext(ctx, `
+	id, err := s.replaceOrInsert(ctx, tx, e)
+	if err != nil {
+		return 0, err
+	}
+	// Read again now that the write blocks others, because the user may have just turned it off and cleared it.
+	isOn, err := s.preferences.SavesHistory(ctx)
+	if err != nil || !isOn {
+		return 0, err
+	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	if id == e.ID {
+		s.eraseFromLog(ctx)
+	}
+	return id, nil
+}
+
+func (s Store) replaceOrInsert(ctx context.Context, tx *sql.Tx, e Entry) (int64, error) {
+	replaced, err := tx.ExecContext(ctx, `
+		UPDATE history_entries
+		SET tone = ?, profile = ?, provider = ?, model = ?, result = ?, rating = ?
+		WHERE id = ?`,
+		e.Tone,
+		e.Profile,
+		e.Provider,
+		e.Model,
+		e.Result,
+		// The old rating was given to the result that this one takes the place of, so it goes too.
+		Unrated,
+		e.ID,
+	)
+	if err != nil {
+		return 0, err
+	}
+	count, err := replaced.RowsAffected()
+	if err != nil {
+		return 0, err
+	}
+	if count > 0 {
+		return e.ID, nil
+	}
+
+	inserted, err := tx.ExecContext(ctx, `
 		INSERT INTO history_entries
 			(created_at, operation, source_language, target_language, tone, profile, provider, model, source, result)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -89,14 +135,27 @@ func (s Store) saveWhileEnabled(ctx context.Context, e Entry) error {
 		e.Result,
 	)
 	if err != nil {
-		return err
+		return 0, err
 	}
-	// Read again now that the insert blocks other writes, because the user may have just turned it off and cleared it.
-	isOn, err := s.preferences.SavesHistory(ctx)
-	if err != nil || !isOn {
-		return err
+	return inserted.LastInsertId()
+}
+
+func (s Store) Rate(ctx context.Context, id int64, rating Rating) error {
+	if err := rating.validate(); err != nil {
+		return fmt.Errorf("rating history entry %d: %w", id, err)
 	}
-	return tx.Commit()
+	result, err := s.db.ExecContext(ctx, `UPDATE history_entries SET rating = ? WHERE id = ?`, rating, id)
+	if err != nil {
+		return fmt.Errorf("rating history entry %d: %w", id, err)
+	}
+	rated, err := result.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("rating history entry %d: %w", id, err)
+	}
+	if rated == 0 {
+		return fmt.Errorf("rating history entry %d: %w", id, ErrNotFound)
+	}
+	return nil
 }
 
 func (s Store) List(ctx context.Context, q Query) (page Page, err error) {
@@ -169,10 +228,14 @@ func (s Store) erase(ctx context.Context, statement string, args ...any) (int64,
 	if err != nil {
 		return 0, err
 	}
-	// The log still holds the deleted text until a checkpoint. A blocked or failed one
-	// is dropped, because the rows are gone and closing the database runs it again.
-	_, _ = s.db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
+	s.eraseFromLog(ctx)
 	return result.RowsAffected()
+}
+
+// eraseFromLog runs a checkpoint, because until then the log still holds the text that was removed.
+// A blocked or failed one is dropped, because closing the database runs it again.
+func (s Store) eraseFromLog(ctx context.Context) {
+	_, _ = s.db.ExecContext(ctx, `PRAGMA wal_checkpoint(TRUNCATE)`)
 }
 
 // matchEveryWord quotes each word, because FTS5 would read a bare "-" or OR as an operator.
@@ -201,6 +264,7 @@ func scan(rows *sql.Rows) (Entry, error) {
 		&e.Model,
 		&e.Source,
 		&e.Result,
+		&e.Rating,
 	)
 	e.CreatedAt = time.Unix(createdAt, 0).UTC()
 	return e, err

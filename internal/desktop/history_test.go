@@ -78,6 +78,8 @@ func TestHistoryService_List_ShouldShowEachCompletedResult(t *testing.T) {
 		Text:     resultText,
 		Provider: "Provider B",
 		Model:    "Model A",
+
+		HistoryID: 1,
 	}, got)
 	page := h.list(t)
 	require.False(t, page.HasMore)
@@ -125,6 +127,7 @@ func TestHistoryService_List_ShouldStayEmptyWithoutACompletedResult(t *testing.T
 			got := h.translations.service.Translate(ctx, request)
 
 			require.False(t, got.HistoryFailed)
+			require.Zero(t, got.HistoryID)
 			require.Equal(t, HistoryPageDTO{Entries: []HistoryEntryDTO{}}, h.list(t))
 		})
 	}
@@ -150,6 +153,32 @@ func TestTranslationsService_Translate_ShouldShowAResultItCouldNotSave(t *testin
 	for _, private := range []string{sourceText, resultText} {
 		require.NotContains(t, h.translations.logs.String(), private)
 	}
+}
+
+func TestHistoryService_Rate_ShouldRateTheResultJustShown(t *testing.T) {
+	h := newHistoryHarness(t, true)
+	h.translations.service.Translate(t.Context(), translationRequest())
+	shown := h.translations.service.Translate(t.Context(), translationRequest())
+	want := h.list(t)
+	want.Entries[0].Rating = "liked"
+
+	require.NoError(t, h.service.Rate(t.Context(), shown.HistoryID, "liked"))
+
+	require.Equal(t, want, h.list(t))
+}
+
+func TestHistoryService_Rate_ShouldSayWhyItCouldNot(t *testing.T) {
+	h := newHistoryHarness(t, true)
+	h.translations.service.Translate(t.Context(), translationRequest())
+	want := h.list(t)
+
+	unknownErr := h.service.Rate(t.Context(), 1, "adored")
+	goneErr := h.service.Rate(t.Context(), 2, "liked")
+
+	require.EqualError(t, unknownErr, "The rating could not be saved. Try again.")
+	require.EqualError(t, goneErr, "This result is no longer in the history.")
+	require.Equal(t, want, h.list(t))
+	require.Contains(t, h.logs.String(), "adored")
 }
 
 func TestHistoryService_Delete_ShouldAcceptAnEntryThatIsGone(t *testing.T) {

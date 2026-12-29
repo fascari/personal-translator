@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 
 	"github.com/fascari/personal-translator/internal/history"
@@ -33,6 +34,14 @@ type (
 		TargetLanguage string `json:"targetLanguage"`
 		ProfileID      string `json:"profileId"`
 		Text           string `json:"text"`
+
+		Refinement *RefinementDTO `json:"refinement,omitempty"`
+	}
+
+	RefinementDTO struct {
+		HistoryID   int64  `json:"historyId"`
+		Previous    string `json:"previous"`
+		Instruction string `json:"instruction"`
 	}
 
 	TranslationDTO struct {
@@ -40,7 +49,8 @@ type (
 		Provider string `json:"provider"`
 		Model    string `json:"model"`
 
-		HistoryFailed bool `json:"historyFailed"`
+		HistoryID     int64 `json:"historyId"`
+		HistoryFailed bool  `json:"historyFailed"`
 
 		Cancelled bool                   `json:"cancelled"`
 		Failure   *TranslationFailureDTO `json:"failure,omitempty"`
@@ -113,15 +123,21 @@ func (s *TranslationsService) Translate(ctx context.Context, req TranslationRequ
 		Provider: result.Provider,
 		Model:    result.Model,
 	}
-	if err := s.saveToHistory(ctx, req, voice, result); err != nil {
+	done.HistoryID, err = s.saveToHistory(ctx, req, voice, result)
+	if err != nil {
 		s.logger.Error("save a result to the history", "error", err)
 		done.HistoryFailed = true
 	}
 	return done
 }
 
-func (s *TranslationsService) saveToHistory(ctx context.Context, req TranslationRequestDTO, voice string, result translate.Result) error {
+func (s *TranslationsService) saveToHistory(ctx context.Context, req TranslationRequestDTO, voice string, result translate.Result) (int64, error) {
+	var replaced int64
+	if req.Refinement != nil {
+		replaced = req.Refinement.HistoryID
+	}
 	return s.history.SaveIfEnabled(ctx, history.Entry{
+		ID:             replaced,
 		Operation:      req.Operation,
 		SourceLanguage: req.SourceLanguage,
 		TargetLanguage: req.TargetLanguage,
@@ -146,6 +162,8 @@ func (s *TranslationsService) run(ctx context.Context, req TranslationRequestDTO
 		Target:    translate.Language(req.TargetLanguage),
 		Text:      req.Text,
 		Profile:   newVoice(chosen),
+
+		Refinement: req.Refinement.toRefinement(),
 	}, func(delta translate.Delta) {
 		s.emit(TranslationDeltaDTO{
 			RequestID: req.ID,
@@ -155,6 +173,16 @@ func (s *TranslationsService) run(ctx context.Context, req TranslationRequestDTO
 		})
 	})
 	return result, chosen.Name, err
+}
+
+func (d *RefinementDTO) toRefinement() *translate.Refinement {
+	if d == nil {
+		return nil
+	}
+	return &translate.Refinement{
+		Previous:    d.Previous,
+		Instruction: d.Instruction,
+	}
 }
 
 func (s *TranslationsService) logFailure(failure TranslationFailureDTO, err error) {
@@ -186,6 +214,10 @@ func requestFailures() []explainedFailure {
 		{
 			cause:   translate.ErrNoText,
 			message: "There is no text to work on.",
+		},
+		{
+			cause:   translate.ErrLongInstruction,
+			message: fmt.Sprintf("The change can have at most %d characters.", translate.MaxInstruction),
 		},
 		{
 			cause:   translate.ErrNoResult,
