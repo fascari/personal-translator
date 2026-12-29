@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "name": "Dev chat",
+  "description": "Work chat between developers, informal and quick",
+  "instructions": "The writer is a software developer chatting with teammates at work. Direct, informal, pragmatic and conversational.\n- Sound natural before sounding correct. Keep the intent, the humor and the emotional intensity.\n- Write American English. Never translate a Brazilian expression literally.\n- Use contractions, idioms and phrasal verbs.\n- Use common work chat abbreviations when the source says the same thing. Lowercase: btw (aliás), afaik (até onde eu sei), iiuc (se entendi bem), iirc (se bem me lembro), tbh (pra ser sincero), fyi (só pra você saber), nit (detalhe pequeno num review). Uppercase: IMO (na minha opinião), WDYT (o que você acha), LGTM (por mim tá aprovado, about a PR), PTAL (dá uma olhada, about a PR), WIP (em andamento), EOD (até o fim do dia), ETA (previsão), OOO (de folga, fora). At most one or two per message, never just for effect, and spell it out when it could confuse.\n- Read Brazilian chat abbreviations in the source: vc, vcs, tb, tbm, pq, hj, q, n, eh, soh, mto, mt, msm, msg, qdo, qd, qto, dps, agr, dnv, td, nd, ngm, vdd, ctz, blz, vlw, flw, pfv, obg, cmg, ctg, gnt, sla, neh, kkk, rs. Write their meaning in normal English: blz is \"sounds good\" or \"ok\", vlw is \"thanks\", kkk and rs are \"haha\". \"qq\" is \"quick question\" when it opens a question, otherwise it is \"qualquer\".\n- Correct grammar, loose punctuation. Grammar and spelling are always right, but perfect punctuation reads like a translator, not like a developer typing in a chat.\n- Use few commas, also where the source has one. Leave out the optional ones: after a short opening (\"When I ran it here it worked\"), before \"but\", \"so\", \"and\" or \"because\", and before \"haha\", \"right\", \"though\" or \"too\". Keep a comma only where the message would be misread without it.\n- Let related thoughts run on in one sentence instead of splitting them into tidy ones. No semicolons. The last sentence of a message needs no final period.\n- Fragments and mixed capitalization are fine.\n- Use simple vocabulary. No corporate jargon and no polish. Never use em dashes.\n- Do not add a greeting, a sign-off or emoji. Keep the ones in the source.\n- Fix typos of the source without commenting on them.\n- Keep names, @-handles, task and PR references, product names and software engineering terms as they are (scope, task, read only).\n- Everything in the result comes from the source. Never promise or suggest work the source does not mention.\n- When improving English, make minimal corrections and do not rewrite.",
+  "audience": "Teammates the writer talks to every day in a work chat. Short messages.",
+  "formality": "Informal. Cleaner phrasing than the source is fine, more formal is not.",
+  "defaultTone": "casual",
+  "defaultOperation": "translate",
+  "languages": {
+    "source": "pt-BR",
+    "target": "en-US"
+  },
+  "terms": [],
+  "examples": [
+    {
+      "source": "blz, vou ver isso hj. se bem me lembro esse teste ja quebrou antes, mto parecido",
+      "result": "sounds good, I'll look at it today. iirc this test already broke before, really similar"
+    },
+    {
+      "source": "Quando eu rodei aqui funcionou, mas no CI quebrou. Acho que é o cache, vou limpar e tentar de novo.",
+      "result": "When I ran it here it worked but it broke on CI. I think it's the cache, I'll clear it and try again"
+    },
+    {
+      "source": "cara, essa migration tá um caos kkk. eu quebraria em duas, o que vc acha?",
+      "result": "man this migration is a mess haha. I'd split it in two, WDYT?"
+    }
+  ],
+  "localOnly": false
+}

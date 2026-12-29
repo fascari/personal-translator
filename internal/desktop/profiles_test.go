@@ -83,24 +83,22 @@ func TestProfilesService_List_ShouldStartWithTheNeutralProfile(t *testing.T) {
 	got, err := h.service.List(t.Context())
 
 	require.NoError(t, err)
-	require.Equal(t, ProfilesDTO{
-		Profiles: []ProfileDTO{
-			{
-				ID:               "builtin:neutral",
-				IsBuiltIn:        true,
-				Name:             "Neutral",
-				Description:      "Natural, everyday language with no personal voice",
-				Instructions:     "Write natural, everyday language with simple words, and with contractions where the language has them. Do not make the text more polished than the source.",
-				DefaultTone:      "casual",
-				DefaultOperation: "translate",
-				SourceLanguage:   "pt-BR",
-				TargetLanguage:   "en-US",
-				Terms:            []TermDTO{},
-				Examples:         []ExampleDTO{},
-			},
+	require.Equal(t, "builtin:neutral", got.Selected)
+	require.Equal(t, []ProfileDTO{
+		{
+			ID:               "builtin:neutral",
+			IsBuiltIn:        true,
+			Name:             "Neutral",
+			Description:      "Natural, everyday language with no personal voice",
+			Instructions:     "Write natural, everyday language with simple words, and with contractions where the language has them. Do not make the text more polished than the source.",
+			DefaultTone:      "casual",
+			DefaultOperation: "translate",
+			SourceLanguage:   "pt-BR",
+			TargetLanguage:   "en-US",
+			Terms:            []TermDTO{},
+			Examples:         []ExampleDTO{},
 		},
-		Selected: "builtin:neutral",
-	}, got)
+	}, got.Profiles[:1])
 }
 
 func TestProfilesService_Import_ShouldGiveTheFrontendTheWholeProfile(t *testing.T) {
@@ -112,7 +110,7 @@ func TestProfilesService_Import_ShouldGiveTheFrontendTheWholeProfile(t *testing.
 	require.NoError(t, err)
 
 	require.NotNil(t, imported)
-	require.Equal(t, *imported, listed.Profiles[1])
+	require.Equal(t, *imported, listed.Profiles[2])
 	require.Equal(t, 1, h.changes)
 	imported.ID = "PROFILE001"
 	encoded, err := json.Marshal(imported)
@@ -159,7 +157,7 @@ func TestProfilesService_Import_ShouldSaveNothingWhenItCannot(t *testing.T) {
 			require.NotContains(t, h.logs.String(), "SECRET")
 			listed, err := h.service.List(t.Context())
 			require.NoError(t, err)
-			require.Len(t, listed.Profiles, 1)
+			require.Len(t, listed.Profiles, 2)
 		})
 	}
 }
@@ -230,7 +228,7 @@ func TestProfilesService_ShouldManageAProfileAndTellTheWindows(t *testing.T) {
 	want.ID = copied.ID
 	want.Name = "Ana 2"
 	require.Equal(t, want, copied)
-	require.Equal(t, []ProfileDTO{created, copied}, listed.Profiles[1:])
+	require.Equal(t, []ProfileDTO{created, copied}, listed.Profiles[2:])
 	require.Equal(t, copied.ID, listed.Selected)
 	require.Equal(t, 4, h.changes)
 }
@@ -274,7 +272,7 @@ func TestProfilesService_Save_ShouldKeepEveryField(t *testing.T) {
 
 	listed, err := h.service.List(t.Context())
 	require.NoError(t, err)
-	require.Equal(t, edited, listed.Profiles[1])
+	require.Equal(t, edited, listed.Profiles[2])
 }
 
 func TestProfilesService_Export_ShouldLeaveNothingBehindWhenItFails(t *testing.T) {

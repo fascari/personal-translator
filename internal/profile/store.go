@@ -35,7 +35,7 @@ func NewStore(db *sql.DB, now func() time.Time) Store {
 }
 
 func (s Store) List(ctx context.Context) (profiles []Profile, err error) {
-	builtIn, err := neutral()
+	profiles, err = readBuiltIns()
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +47,6 @@ func (s Store) List(ctx context.Context) (profiles []Profile, err error) {
 		err = errors.Join(err, rows.Close())
 	}()
 
-	profiles = []Profile{builtIn}
 	for rows.Next() {
 		p, err := scan(rows)
 		if err != nil {
@@ -62,8 +61,8 @@ func (s Store) List(ctx context.Context) (profiles []Profile, err error) {
 }
 
 func (s Store) Fetch(ctx context.Context, id string) (Profile, error) {
-	if id == NeutralID {
-		return neutral()
+	if isBuiltInID(id) {
+		return readBuiltIn(id)
 	}
 	p, err := scan(s.db.QueryRowContext(ctx, selectColumns+` WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
@@ -110,7 +109,7 @@ func (s Store) Create(ctx context.Context, p Profile) (Profile, error) {
 }
 
 func (s Store) Save(ctx context.Context, p Profile) error {
-	if p.ID == NeutralID {
+	if isBuiltInID(p.ID) {
 		return fmt.Errorf("saving profile %s: %w", p.ID, ErrReadOnly)
 	}
 	p = p.withDefaults()
@@ -133,7 +132,7 @@ func (s Store) Save(ctx context.Context, p Profile) error {
 }
 
 func (s Store) Delete(ctx context.Context, id string) error {
-	if id == NeutralID {
+	if isBuiltInID(id) {
 		return fmt.Errorf("deleting profile %s: %w", id, ErrReadOnly)
 	}
 	result, err := s.db.ExecContext(ctx, `DELETE FROM profiles WHERE id = ?`, id)

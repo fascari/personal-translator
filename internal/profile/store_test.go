@@ -55,7 +55,7 @@ func TestStore_Create_ShouldNeverReplaceAnotherProfile(t *testing.T) {
 	require.Equal(t, "Neutral 2", first.Name)
 	require.Equal(t, "Neutral 3", second.Name)
 	require.NotEqual(t, first.ID, second.ID)
-	require.Equal(t, []Profile{builtIn, first, second}, listed)
+	require.Equal(t, []Profile{first, second}, listed[2:])
 }
 
 func TestStore_Save_ShouldChangeOnlyItsProfile(t *testing.T) {
@@ -72,7 +72,7 @@ func TestStore_Save_ShouldChangeOnlyItsProfile(t *testing.T) {
 	listed, err := store.List(t.Context())
 	require.NoError(t, err)
 
-	require.Equal(t, []Profile{edited, other}, listed[1:])
+	require.Equal(t, []Profile{edited, other}, listed[2:])
 }
 
 func TestStore_Save_ShouldKeepTheStoredProfileWhenRefused(t *testing.T) {
@@ -92,17 +92,24 @@ func TestStore_Save_ShouldKeepTheStoredProfileWhenRefused(t *testing.T) {
 
 func TestStore_ShouldKeepBuiltInProfilesReadOnly(t *testing.T) {
 	store, _ := openStore(t)
-	before, err := store.Fetch(t.Context(), NeutralID)
+	neutral, err := store.Fetch(t.Context(), NeutralID)
 	require.NoError(t, err)
-	changed := before
-	changed.Name = "Changed"
+	devChat, err := store.Fetch(t.Context(), DevChatID)
+	require.NoError(t, err)
 
-	require.ErrorIs(t, store.Save(t.Context(), changed), ErrReadOnly)
-	require.ErrorIs(t, store.Delete(t.Context(), NeutralID), ErrReadOnly)
+	for _, p := range []Profile{neutral, devChat} {
+		changed := p
+		changed.Name = "Changed"
+		require.True(t, p.IsBuiltIn)
+		require.ErrorIs(t, store.Save(t.Context(), changed), ErrReadOnly)
+		require.ErrorIs(t, store.Delete(t.Context(), p.ID), ErrReadOnly)
+	}
 
 	listed, err := store.List(t.Context())
 	require.NoError(t, err)
-	require.Equal(t, []Profile{before}, listed)
+	require.Equal(t, "Neutral", neutral.Name)
+	require.Equal(t, "Dev chat", devChat.Name)
+	require.Equal(t, []Profile{neutral, devChat}, listed)
 }
 
 func TestStore_ShouldReportAProfileThatIsGone(t *testing.T) {
@@ -133,8 +140,6 @@ func TestStore_Fetch_ShouldNotCallACorruptProfileMissing(t *testing.T) {
 
 func TestStore_List_ShouldSortNamesWithoutTheirCase(t *testing.T) {
 	store, _ := openStore(t)
-	builtIn, err := store.Fetch(t.Context(), NeutralID)
-	require.NoError(t, err)
 	bia, err := store.Create(t.Context(), Profile{Name: "bia"})
 	require.NoError(t, err)
 	zoe, err := store.Create(t.Context(), Profile{Name: "Zoe"})
@@ -145,7 +150,7 @@ func TestStore_List_ShouldSortNamesWithoutTheirCase(t *testing.T) {
 	listed, err := store.List(t.Context())
 
 	require.NoError(t, err)
-	require.Equal(t, []Profile{builtIn, ana, bia, zoe}, listed)
+	require.Equal(t, []Profile{ana, bia, zoe}, listed[2:])
 }
 
 func TestStore_Save_ShouldKeepWhenTheProfileWasCreated(t *testing.T) {
