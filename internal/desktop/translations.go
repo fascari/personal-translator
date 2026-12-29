@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 
+	"github.com/fascari/personal-translator/internal/profile"
 	"github.com/fascari/personal-translator/internal/translate"
 )
 
@@ -18,13 +19,19 @@ const (
 	failureUsageLimit     = "usage_limit"
 	failureNotRunning     = "not_running"
 	failureNoModel        = "no_model"
+	failureLocalOnly      = "local_only"
 	failureOther          = "other"
 )
 
 type (
 	TranslationRequestDTO struct {
-		ID   string `json:"id"`
-		Text string `json:"text"`
+		ID             string `json:"id"`
+		Operation      string `json:"operation"`
+		Tone           string `json:"tone"`
+		SourceLanguage string `json:"sourceLanguage"`
+		TargetLanguage string `json:"targetLanguage"`
+		ProfileID      string `json:"profileId"`
+		Text           string `json:"text"`
 	}
 
 	TranslationDTO struct {
@@ -56,6 +63,7 @@ type (
 
 	TranslationsOptions struct {
 		Translator    translate.Translator
+		Profiles      profile.Store
 		Emit          func(TranslationDeltaDTO)
 		Logger        *slog.Logger
 		IsDevelopment func() bool
@@ -63,6 +71,7 @@ type (
 
 	TranslationsService struct {
 		translator    translate.Translator
+		profiles      profile.Store
 		emit          func(TranslationDeltaDTO)
 		logger        *slog.Logger
 		isDevelopment func() bool
@@ -72,6 +81,7 @@ type (
 func NewTranslationsService(opts TranslationsOptions) *TranslationsService {
 	return &TranslationsService{
 		translator:    opts.Translator,
+		profiles:      opts.Profiles,
 		emit:          opts.Emit,
 		logger:        opts.Logger,
 		isDevelopment: opts.IsDevelopment,
@@ -79,17 +89,7 @@ func NewTranslationsService(opts TranslationsOptions) *TranslationsService {
 }
 
 func (s *TranslationsService) Translate(ctx context.Context, req TranslationRequestDTO) TranslationDTO {
-	result, err := s.translator.Translate(ctx, translate.Request{
-		Text:    req.Text,
-		Profile: translate.Neutral(),
-	}, func(delta translate.Delta) {
-		s.emit(TranslationDeltaDTO{
-			RequestID: req.ID,
-			Provider:  delta.Provider,
-			Model:     delta.Model,
-			Text:      delta.Text,
-		})
-	})
+	result, err := s.run(ctx, req)
 	if ctx.Err() != nil {
 		return TranslationDTO{Cancelled: true}
 	}
@@ -109,6 +109,28 @@ func (s *TranslationsService) Translate(ctx context.Context, req TranslationRequ
 	}
 }
 
+func (s *TranslationsService) run(ctx context.Context, req TranslationRequestDTO) (translate.Result, error) {
+	chosen, err := s.profiles.Fetch(ctx, req.ProfileID)
+	if err != nil {
+		return translate.Result{}, err
+	}
+	return s.translator.Run(ctx, translate.Request{
+		Operation: translate.Operation(req.Operation),
+		Tone:      translate.Tone(req.Tone),
+		Source:    translate.Language(req.SourceLanguage),
+		Target:    translate.Language(req.TargetLanguage),
+		Text:      req.Text,
+		Profile:   newVoice(chosen),
+	}, func(delta translate.Delta) {
+		s.emit(TranslationDeltaDTO{
+			RequestID: req.ID,
+			Provider:  delta.Provider,
+			Model:     delta.Model,
+			Text:      delta.Text,
+		})
+	})
+}
+
 func (s *TranslationsService) logFailure(failure TranslationFailureDTO, err error) {
 	attrs := []any{"kind", failure.Kind, "reason", failure.Message}
 	if s.isDevelopment() {
@@ -118,7 +140,7 @@ func (s *TranslationsService) logFailure(failure TranslationFailureDTO, err erro
 }
 
 func translationFailure(err error) TranslationFailureDTO {
-	failures := translationFailures()
+	failures := append(requestFailures(), providerFailures()...)
 	for _, f := range failures {
 		if errors.Is(err, f.cause) {
 			return TranslationFailureDTO{
@@ -129,15 +151,15 @@ func translationFailure(err error) TranslationFailureDTO {
 	}
 	return TranslationFailureDTO{
 		Kind:    failureOther,
-		Message: "The translation could not be completed. Try again.",
+		Message: "The request could not be completed. Try again.",
 	}
 }
 
-func translationFailures() []explainedFailure {
+func requestFailures() []explainedFailure {
 	return []explainedFailure{
 		{
 			cause:   translate.ErrNoText,
-			message: "There is no text to translate.",
+			message: "There is no text to work on.",
 		},
 		{
 			cause:   translate.ErrNoResult,
@@ -147,6 +169,20 @@ func translationFailures() []explainedFailure {
 			cause:   translate.ErrNoProvider,
 			message: "Choose what translates your text first.",
 		},
+		{
+			cause:   profile.ErrNotFound,
+			message: "This profile no longer exists. Choose another one.",
+		},
+		{
+			cause:   translate.ErrNotLocal,
+			kind:    failureLocalOnly,
+			message: "This profile uses only models on this Mac. Switch to Ollama on this Mac, or choose another profile.",
+		},
+	}
+}
+
+func providerFailures() []explainedFailure {
+	return []explainedFailure{
 		{
 			cause:   translate.ErrNotRunning,
 			kind:    failureNotRunning,
@@ -187,7 +223,7 @@ func translationFailures() []explainedFailure {
 		},
 		{
 			cause:   translate.ErrRefused,
-			message: "The model declined to translate this text.",
+			message: "The model declined to work on this text.",
 		},
 		{
 			cause:   translate.ErrIncomplete,

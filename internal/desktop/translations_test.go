@@ -20,6 +20,7 @@ import (
 
 	"github.com/fascari/personal-translator/internal/keychain/keychaintest"
 	"github.com/fascari/personal-translator/internal/openai"
+	"github.com/fascari/personal-translator/internal/profile"
 	"github.com/fascari/personal-translator/internal/translate"
 )
 
@@ -44,6 +45,7 @@ type (
 		pieces   []string
 		err      error
 		models   *[]string
+		prompts  *[]translate.Prompt
 	}
 
 	fakeChatGPTServer struct {
@@ -93,6 +95,9 @@ type (
 func (f fakeGenerator) Generate(_ context.Context, p translate.Prompt, onDelta func(translate.Delta)) (translate.Result, error) {
 	if f.models != nil {
 		*f.models = append(*f.models, p.Model)
+	}
+	if f.prompts != nil {
+		*f.prompts = append(*f.prompts, p)
 	}
 	var text string
 	for _, piece := range f.pieces {
@@ -183,6 +188,7 @@ func newTranslationHarness(generator translate.Generator, development bool) *tra
 	}
 	h.service = NewTranslationsService(TranslationsOptions{
 		Translator: translate.New(generator),
+		Profiles:   profile.NewStore(nil, time.Now),
 		Emit: func(delta TranslationDeltaDTO) {
 			h.emitted = append(h.emitted, delta)
 			h.onEmit()
@@ -235,8 +241,13 @@ func newChatGPTStack(t *testing.T, server http.Handler) chatGPTStack {
 
 func translationRequest() TranslationRequestDTO {
 	return TranslationRequestDTO{
-		ID:   requestID001,
-		Text: sourceText,
+		ID:             requestID001,
+		Operation:      "translate",
+		Tone:           "casual",
+		SourceLanguage: "pt-BR",
+		TargetLanguage: "en-US",
+		ProfileID:      profile.NeutralID,
+		Text:           sourceText,
 	}
 }
 
@@ -402,7 +413,7 @@ func TestTranslationsService_Translate_ShouldKeepDiagnosticsOutOfAReleaseLog(t *
 }
 
 func TestTranslationsService_Translate_ShouldExplainAFailure(t *testing.T) {
-	const generic = "The translation could not be completed. Try again."
+	const generic = "The request could not be completed. Try again."
 
 	tests := []struct {
 		name string
@@ -456,7 +467,7 @@ func TestTranslationsService_Translate_ShouldExplainAFailure(t *testing.T) {
 			name: "should explain a refusal",
 			err:  openai.ErrRefused,
 			kind: "other",
-			want: "The model declined to translate this text.",
+			want: "The model declined to work on this text.",
 		},
 		{
 			name: "should explain an incomplete result",
@@ -583,7 +594,7 @@ func TestTranslationsService_Translate_ShouldDiscardAResultThatEndsAfterTheCance
 	require.Empty(t, h.logs.String())
 }
 
-func TestTranslationsService_Translate_ShouldSendOneIdenticalRequestToRegenerate(t *testing.T) {
+func TestTranslationsService_Translate_ShouldSendTheSameRequestAgain(t *testing.T) {
 	server := &recordingServer{next: fakeChatGPTServer{
 		status: http.StatusOK,
 		body:   translationStream,
@@ -614,7 +625,7 @@ func TestTranslationsService_Translate_ShouldExplainTextItCannotUse(t *testing.T
 		{
 			name: "should ask for text when there is none",
 			text: " ",
-			want: "There is no text to translate.",
+			want: "There is no text to work on.",
 		},
 		{
 			name: "should not show a blank result",
@@ -625,8 +636,10 @@ func TestTranslationsService_Translate_ShouldExplainTextItCannotUse(t *testing.T
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			h := newTranslationHarness(fakeGenerator{}, false)
+			request := translationRequest()
+			request.Text = tt.text
 
-			got := h.service.Translate(t.Context(), TranslationRequestDTO{Text: tt.text})
+			got := h.service.Translate(t.Context(), request)
 
 			require.Equal(t, TranslationDTO{
 				Failure: &TranslationFailureDTO{
@@ -648,4 +661,76 @@ func TestTranslationDeltaDTO_ShouldKeepTheNamesTheFrontendReads(t *testing.T) {
 
 	require.NoError(t, err)
 	require.JSONEq(t, `{"requestId":"REQ001","provider":"ChatGPT","model":"Model A","text":"RESULT"}`, string(encoded))
+}
+
+func TestTranslationsService_Translate_ShouldSendTheWholeRequestAndProfile(t *testing.T) {
+	db := openDatabase(t)
+	profiles := profile.NewStore(db, time.Now)
+	voice, err := profiles.Create(t.Context(), profile.Profile{
+		Name:         "Ana",
+		Instructions: "PROFILE INSTRUCTIONS",
+		Audience:     "PROFILE AUDIENCE",
+		Formality:    "PROFILE FORMALITY",
+		Terms: []profile.Term{
+			{
+				Text:        "TERM",
+				Translation: "TRANSLATION",
+			},
+		},
+		Examples: []profile.Example{
+			{
+				Source: "EXAMPLE SOURCE",
+				Result: "EXAMPLE RESULT",
+			},
+		},
+	})
+	require.NoError(t, err)
+	var prompts []translate.Prompt
+	h := newTranslationHarness(fakeGenerator{
+		pieces:  []string{resultText},
+		prompts: &prompts,
+	}, true)
+	h.service.profiles = profiles
+	request := translationRequest()
+	request.ProfileID = voice.ID
+	request.Tone = "formal"
+
+	translated := h.service.Translate(t.Context(), request)
+	request.Operation = "improve"
+	improved := h.service.Translate(t.Context(), request)
+
+	require.Nil(t, translated.Failure)
+	require.Nil(t, improved.Failure)
+	require.Len(t, prompts, 2)
+	for _, want := range []string{
+		"translate Brazilian Portuguese into American English",
+		"Formal, as in a letter",
+		"PROFILE INSTRUCTIONS",
+		"Audience: PROFILE AUDIENCE",
+		"Formality: PROFILE FORMALITY",
+		`Write "TERM" as "TRANSLATION"`,
+		"<source>EXAMPLE SOURCE</source>",
+		"<result>EXAMPLE RESULT</result>",
+	} {
+		require.Contains(t, prompts[0].Instructions, want)
+	}
+	require.Contains(t, prompts[1].Instructions, "Return only the improved text.")
+	require.NotContains(t, h.logs.String(), "PROFILE")
+}
+
+func TestTranslationsService_Translate_ShouldNotReplaceAProfileThatIsGone(t *testing.T) {
+	h := newTranslationHarness(fakeGenerator{pieces: []string{resultText}}, true)
+	h.service.profiles = profile.NewStore(openDatabase(t), time.Now)
+	request := translationRequest()
+	request.ProfileID = "PROFILE001"
+
+	got := h.service.Translate(t.Context(), request)
+
+	require.Equal(t, TranslationDTO{
+		Failure: &TranslationFailureDTO{
+			Kind:    "other",
+			Message: "This profile no longer exists. Choose another one.",
+		},
+	}, got)
+	require.Empty(t, h.emitted)
 }

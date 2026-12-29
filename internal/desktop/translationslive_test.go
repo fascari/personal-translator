@@ -44,7 +44,10 @@ func TestTranslationsService_Translate_ShouldTranslateWithTheRealChatGPT(t *test
 		"Pode deixar que eu resolvo, não esquenta",
 		"escreva pra Bia em tom descontraído, terminei o painel, dá uma olhada quando der",
 	} {
-		got := h.service.Translate(t.Context(), TranslationRequestDTO{Text: text})
+		request := translationRequest()
+		request.Text = text
+
+		got := h.service.Translate(t.Context(), request)
 
 		require.Nil(t, got.Failure, h.logs.String())
 		require.NotEqual(t, text, got.Text)

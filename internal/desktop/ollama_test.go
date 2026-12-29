@@ -226,7 +226,7 @@ func TestOllamaFailure_ShouldReachTheUserInPlainWords(t *testing.T) {
 			name: "should keep an unknown cause generic",
 			err:  errors.New("database is locked"),
 			kind: "other",
-			want: "The translation could not be completed. Try again.",
+			want: "The request could not be completed. Try again.",
 		},
 	}
 	for _, tt := range tests {

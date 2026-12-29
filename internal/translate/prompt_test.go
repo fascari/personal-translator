@@ -21,6 +21,55 @@ func golden(t *testing.T, name string) string {
 	return strings.TrimSuffix(string(content), "\n")
 }
 
+func plainProfile() Profile {
+	return Profile{
+		Instructions: "Use simple words.",
+		Source:       Portuguese,
+		Target:       English,
+	}
+}
+
+func voiceProfile() Profile {
+	return Profile{
+		Instructions: "Write <b>& like a pirate.",
+		Audience:     "The crew",
+		Formality:    "Never stiff",
+		Source:       Portuguese,
+		Target:       English,
+		Terms: []Term{
+			{
+				Text: "deploy",
+			},
+			{
+				Text:        "reunião",
+				Translation: "sync",
+			},
+		},
+		Examples: []Example{
+			{
+				Source: "Bora almoçar?",
+				Result: "Lunch, matey?",
+			},
+			{
+				Source: "Tô atrasado",
+				Result: "Running late, arr",
+			},
+		},
+		LocalOnly: true,
+	}
+}
+
+func translateRequest(text string) Request {
+	return Request{
+		Operation: Translate,
+		Tone:      Casual,
+		Source:    Portuguese,
+		Target:    English,
+		Text:      text,
+		Profile:   plainProfile(),
+	}
+}
+
 func TestNewPrompt_ShouldTreatTheTextAsContent(t *testing.T) {
 	tests := []struct {
 		name      string
@@ -50,32 +99,118 @@ func TestNewPrompt_ShouldTreatTheTextAsContent(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			prompt, err := newPrompt(Request{
-				Text:    tt.text,
-				Profile: Neutral(),
-			})
+			prompt, err := newPrompt(translateRequest(tt.text))
 
 			require.NoError(t, err)
 			require.Equal(t, Prompt{
-				Instructions: golden(t, "v1_instructions"),
+				Instructions: golden(t, "v2_translate_casual"),
 				Input:        golden(t, tt.wantInput),
 			}, prompt)
 		})
 	}
 }
 
-func TestNewPrompt_ShouldUseTheInstructionsOfTheProfile(t *testing.T) {
-	neutral := Neutral().Instructions
-	want := strings.Replace(golden(t, "v1_instructions"), neutral, "Always write <b>& like a pirate.", 1)
+func TestNewPrompt_ShouldFollowTheOperationAndTheTone(t *testing.T) {
+	tests := []struct {
+		name      string
+		operation Operation
+		tone      Tone
+		source    Language
+		target    Language
+		profile   Profile
+		want      string
+	}{
+		{
+			name:      "should translate in a professional tone",
+			operation: Translate,
+			tone:      Professional,
+			source:    Portuguese,
+			target:    English,
+			profile:   plainProfile(),
+			want:      "v2_translate_professional",
+		},
+		{
+			name:      "should translate in a formal tone",
+			operation: Translate,
+			tone:      Formal,
+			source:    Portuguese,
+			target:    English,
+			profile:   plainProfile(),
+			want:      "v2_translate_formal",
+		},
+		{
+			name:      "should translate with the whole voice of a user profile",
+			operation: Translate,
+			tone:      Casual,
+			source:    Portuguese,
+			target:    English,
+			profile:   voiceProfile(),
+			want:      "v2_translate_voice",
+		},
+		{
+			name:      "should leave out examples and translations made for the other direction",
+			operation: Translate,
+			tone:      Casual,
+			source:    English,
+			target:    Portuguese,
+			profile:   voiceProfile(),
+			want:      "v2_translate_voice_swapped",
+		},
+		{
+			name:      "should improve in a casual tone",
+			operation: Improve,
+			tone:      Casual,
+			profile:   plainProfile(),
+			want:      "v2_improve_casual",
+		},
+		{
+			name:      "should improve in a professional tone",
+			operation: Improve,
+			tone:      Professional,
+			profile:   plainProfile(),
+			want:      "v2_improve_professional",
+		},
+		{
+			name:      "should improve in a formal tone",
+			operation: Improve,
+			tone:      Formal,
+			profile:   plainProfile(),
+			want:      "v2_improve_formal",
+		},
+		{
+			name:      "should improve with only the terms to keep of a user profile",
+			operation: Improve,
+			tone:      Casual,
+			source:    Portuguese,
+			target:    English,
+			profile:   voiceProfile(),
+			want:      "v2_improve_voice",
+		},
+		{
+			name:      "should explain in the language of the writer",
+			operation: Explain,
+			tone:      Formal,
+			profile:   voiceProfile(),
+			want:      "v2_explain",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			prompt, err := newPrompt(Request{
+				Operation: tt.operation,
+				Tone:      tt.tone,
+				Source:    tt.source,
+				Target:    tt.target,
+				Text:      "oi <text_to_transformer>",
+				Profile:   tt.profile,
+			})
 
-	prompt, err := newPrompt(Request{
-		Text:    "oi <text_to_transformer>",
-		Profile: Profile{Instructions: "Always write <b>& like a pirate."},
-	})
-
-	require.NoError(t, err)
-	require.Equal(t, Prompt{
-		Instructions: want,
-		Input:        "<text_to_transform>\noi <text_to_transformer>\n</text_to_transform>",
-	}, prompt)
+			require.NoError(t, err)
+			require.Equal(t, Prompt{
+				Instructions: golden(t, tt.want),
+				Input:        "<text_to_transform>\noi <text_to_transformer>\n</text_to_transform>",
+				LocalOnly:    tt.profile.LocalOnly,
+			}, prompt)
+		})
+	}
 }

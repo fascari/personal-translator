@@ -41,7 +41,13 @@ func (g activeGenerator) Generate(ctx context.Context, p translate.Prompt, onDel
 	if err != nil {
 		return translate.Result{}, fmt.Errorf("reading the connection of %s: %w", provider, err)
 	}
-	if err := g.policy.Check(routing.BillingClass(active.BillingClass)); err != nil {
+	policy := g.policy
+	policy.LocalOnly = p.LocalOnly
+	err = policy.Check(routing.BillingClass(active.BillingClass))
+	if errors.Is(err, routing.ErrNotLocal) {
+		return translate.Result{}, fmt.Errorf("using %s: %w: %w", provider, translate.ErrNotLocal, err)
+	}
+	if err != nil {
 		return translate.Result{}, fmt.Errorf("using %s: %w", provider, err)
 	}
 	p.Model = active.Model

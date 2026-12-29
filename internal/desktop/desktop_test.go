@@ -186,17 +186,25 @@ func TestNewAppOptions_ShouldTranslateWithOllamaOnceItIsConnected(t *testing.T) 
 		},
 		Selected: "Model B",
 	}, listed)
-	got := translations.Translate(t.Context(), translationRequest())
+	profiles, ok := config.Services[5].Instance().(*ProfilesService)
+	require.True(t, ok)
+	voice, err := profiles.Create(t.Context())
+	require.NoError(t, err)
+	request := translationRequest()
+	request.ProfileID = voice.ID
+	got := translations.Translate(t.Context(), request)
 
 	require.Equal(t, TranslationDTO{
 		Text:     resultText,
 		Provider: "Ollama",
 		Model:    "Model B",
 	}, got)
-	select {
-	case <-changed:
-	case <-time.After(5 * time.Second):
-		require.Fail(t, "the windows were not told")
+	for _, change := range []string{"the connection", "the profile"} {
+		select {
+		case <-changed:
+		case <-time.After(5 * time.Second):
+			require.Fail(t, "the windows were not told", change)
+		}
 	}
 }
 

@@ -25,7 +25,7 @@ func (f *fakeGenerator) Generate(_ context.Context, p Prompt, onDelta func(Delta
 	return f.result, f.err
 }
 
-func TestTranslator_Translate_ShouldStreamAndReturnTheResult(t *testing.T) {
+func TestTranslator_Run_ShouldStreamAndReturnTheResult(t *testing.T) {
 	generator := &fakeGenerator{
 		deltas: []Delta{
 			{
@@ -46,15 +46,12 @@ func TestTranslator_Translate_ShouldStreamAndReturnTheResult(t *testing.T) {
 			PromptTokens: 42,
 		},
 	}
-	request := Request{
-		Text:    "Oi",
-		Profile: Neutral(),
-	}
+	request := translateRequest("Oi")
 	wantPrompt, err := newPrompt(request)
 	require.NoError(t, err)
 	var streamed []Delta
 
-	got, err := New(generator).Translate(t.Context(), request, func(d Delta) {
+	got, err := New(generator).Run(t.Context(), request, func(d Delta) {
 		streamed = append(streamed, d)
 	})
 
@@ -64,16 +61,7 @@ func TestTranslator_Translate_ShouldStreamAndReturnTheResult(t *testing.T) {
 	require.Equal(t, []Prompt{wantPrompt}, generator.prompts)
 }
 
-func TestTranslator_Translate_ShouldRefuseBlankTextWithoutACall(t *testing.T) {
-	generator := &fakeGenerator{}
-
-	_, err := New(generator).Translate(t.Context(), Request{Text: " \n\t"}, func(Delta) {})
-
-	require.ErrorIs(t, err, ErrNoText)
-	require.Empty(t, generator.prompts)
-}
-
-func TestTranslator_Translate_ShouldFail(t *testing.T) {
+func TestTranslator_Run_ShouldFail(t *testing.T) {
 	cause := errors.New("cable cut")
 	tests := []struct {
 		name      string
@@ -96,7 +84,7 @@ func TestTranslator_Translate_ShouldFail(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := New(tt.generator).Translate(t.Context(), Request{Text: "Oi"}, func(Delta) {})
+			got, err := New(tt.generator).Run(t.Context(), translateRequest("Oi"), func(Delta) {})
 
 			require.ErrorIs(t, err, tt.wantErr)
 			require.Empty(t, got)

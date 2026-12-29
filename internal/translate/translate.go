@@ -11,11 +11,6 @@ type (
 		Generate(ctx context.Context, p Prompt, onDelta func(Delta)) (Result, error)
 	}
 
-	Request struct {
-		Text    string
-		Profile Profile
-	}
-
 	Delta struct {
 		Provider string
 		Model    string
@@ -38,21 +33,21 @@ func New(generator Generator) Translator {
 	return Translator{generator: generator}
 }
 
-func (t Translator) Translate(ctx context.Context, req Request, onDelta func(Delta)) (Result, error) {
-	if strings.TrimSpace(req.Text) == "" {
-		return Result{}, fmt.Errorf("translating: %w", ErrNoText)
+func (t Translator) Run(ctx context.Context, req Request, onDelta func(Delta)) (Result, error) {
+	if err := req.validate(); err != nil {
+		return Result{}, fmt.Errorf("checking the request: %w", err)
 	}
 	prompt, err := newPrompt(req)
 	if err != nil {
-		return Result{}, fmt.Errorf("translating: %w", err)
+		return Result{}, fmt.Errorf("running %s: %w", req.Operation, err)
 	}
 
 	result, err := t.generator.Generate(ctx, prompt, onDelta)
 	if err != nil {
-		return Result{}, fmt.Errorf("translating: %w", err)
+		return Result{}, fmt.Errorf("running %s: %w", req.Operation, err)
 	}
 	if strings.TrimSpace(result.Text) == "" {
-		return Result{}, fmt.Errorf("translating with %s: %w", result.Model, ErrNoResult)
+		return Result{}, fmt.Errorf("running %s with %s: %w", req.Operation, result.Model, ErrNoResult)
 	}
 	return result, nil
 }

@@ -1,0 +1,21 @@
+{{define "tone"}}<tone>
+{{if eq .Tone "casual"}}Casual, as in a chat with someone the writer knows. Contractions, fragments and loose punctuation are fine.{{else if eq .Tone "professional"}}Professional, as in a message to colleagues at work. Clear and courteous, with full sentences and no slang. Contractions are fine.{{else}}Formal, as in a letter or an official message. Full sentences, no contractions and no slang.{{end}}
+This tone decides how formal the result is, even when the profile or the source is more or less formal.
+</tone>{{end}}
+
+{{define "profile"}}<profile>
+{{.Profile.Instructions}}
+{{- with .Profile.Audience}}
+Audience: {{.}}{{end}}
+{{- with .Profile.Formality}}
+Formality: {{.}}{{end}}
+</profile>{{end}}
+
+{{define "terminology"}}{{if or .KeptTerms .PreferredTerms}}
+
+<terminology>
+{{- range .KeptTerms}}
+- Keep "{{.}}" as it is.{{end}}
+{{- range .PreferredTerms}}
+- Write "{{.Text}}" as "{{.Translation}}".{{end}}
+</terminology>{{end}}{{end}}

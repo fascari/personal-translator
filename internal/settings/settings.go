@@ -58,6 +58,7 @@ func (s Store) Preferences(ctx context.Context) (preferences Preferences, err er
 		DisplayName:    values[displayNameKey],
 		OllamaAddress:  values[ollamaAddressKey],
 		ActiveProvider: values[activeProviderKey],
+		ActiveProfile:  values[activeProfileKey],
 	}, rows.Err()
 }
 
@@ -71,6 +72,10 @@ func (s Store) SaveOllamaAddress(ctx context.Context, address string) error {
 
 func (s Store) SaveActiveProvider(ctx context.Context, provider string) error {
 	return s.save(ctx, activeProviderKey, provider)
+}
+
+func (s Store) SaveActiveProfile(ctx context.Context, profile string) error {
+	return s.save(ctx, activeProfileKey, profile)
 }
 
 func (s Store) ActivateIfNone(ctx context.Context, provider string) error {

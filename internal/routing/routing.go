@@ -14,10 +14,14 @@ type (
 
 	Policy struct {
 		AllowMetered bool
+		LocalOnly    bool
 	}
 )
 
 func (p Policy) Check(class BillingClass) error {
+	if p.LocalOnly && class != Local {
+		return fmt.Errorf("checking billing class %q: %w", class, ErrNotLocal)
+	}
 	switch class {
 	case Subscription, Free, Local:
 		return nil

@@ -1,0 +1,30 @@
+{
+  "id": "PROFILE001",
+  "isBuiltIn": false,
+  "name": "Chat / team",
+  "description": "Chat with the team",
+  "instructions": "Write <b>short</b> sentences & keep the jokes.",
+  "audience": "Engineers",
+  "formality": "Never stiff",
+  "defaultTone": "professional",
+  "defaultOperation": "improve",
+  "sourceLanguage": "en-US",
+  "targetLanguage": "pt-BR",
+  "terms": [
+    {
+      "text": "deploy",
+      "translation": ""
+    },
+    {
+      "text": "reunião",
+      "translation": "sync"
+    }
+  ],
+  "examples": [
+    {
+      "source": "Bora almoçar?",
+      "result": "Lunch?"
+    }
+  ],
+  "localOnly": true
+}

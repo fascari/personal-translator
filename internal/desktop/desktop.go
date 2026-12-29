@@ -14,6 +14,7 @@ import (
 	"github.com/fascari/personal-translator/internal/connection"
 	"github.com/fascari/personal-translator/internal/database"
 	"github.com/fascari/personal-translator/internal/openai"
+	"github.com/fascari/personal-translator/internal/profile"
 	"github.com/fascari/personal-translator/internal/settings"
 	"github.com/fascari/personal-translator/internal/translate"
 )
@@ -58,6 +59,7 @@ func newAppOptions(ctx context.Context, opts Options, openSettings func()) (appl
 
 	connections := connection.NewStore(db, time.Now)
 	preferences := settings.New(db)
+	profiles := profile.NewStore(db, time.Now)
 	accounts := openai.NewAccounts(
 		chatGPTRecords{store: connections},
 		chatGPTSecrets{Secrets: opts.Secrets},
@@ -81,6 +83,7 @@ func newAppOptions(ctx context.Context, opts Options, openSettings func()) (appl
 	responses := openai.NewResponses(openai.ResponsesOptions{Session: session})
 	translations := NewTranslationsService(TranslationsOptions{
 		Translator: newTranslator(responses, access),
+		Profiles:   profiles,
 		Emit: func(delta TranslationDeltaDTO) {
 			application.Get().Event.Emit(translationDeltaEvent, delta)
 		},
@@ -105,7 +108,9 @@ func newAppOptions(ctx context.Context, opts Options, openSettings func()) (appl
 			})),
 			application.NewService(translations),
 			application.NewService(composeModels(opts.Logger, responses, access)),
-		}, newLocalServices(opts, access, openSettings)...),
+		}, append(newLocalServices(opts, access, openSettings),
+			application.NewService(composeProfiles(opts.Logger, profiles, preferences)),
+		)...),
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(opts.Assets),
 		},
@@ -143,6 +148,17 @@ func composeModels(logger *slog.Logger, responses *openai.Responses, access olla
 		},
 		Logger:        logger,
 		IsDevelopment: newDevelopmentCheck(),
+	})
+}
+
+func composeProfiles(logger *slog.Logger, profiles profile.Store, preferences settings.Store) *ProfilesService {
+	return NewProfilesService(ProfilesOptions{
+		Profiles:      profiles,
+		Preferences:   preferences,
+		Files:         nativeProfileFiles{},
+		Logger:        logger,
+		IsDevelopment: newDevelopmentCheck(),
+		Changed:       emitStateChanged,
 	})
 }
 

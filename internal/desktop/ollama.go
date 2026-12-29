@@ -98,6 +98,9 @@ func (g ollamaGenerator) Generate(ctx context.Context, p translate.Prompt, onDel
 	if err != nil {
 		return translate.Result{}, ollamaFailure(err)
 	}
+	if p.LocalOnly && !host.IsLocal() {
+		return translate.Result{}, fmt.Errorf("using Ollama at %s: %w", host, translate.ErrNotLocal)
+	}
 	response, err := ollama.New(ollama.Options{Host: host}).Stream(ctx, ollama.ChatRequest{
 		Model:        p.Model,
 		Instructions: p.Instructions,

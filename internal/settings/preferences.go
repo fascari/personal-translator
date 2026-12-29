@@ -4,6 +4,7 @@ const (
 	displayNameKey    = "display_name"
 	ollamaAddressKey  = "ollama_address"
 	activeProviderKey = "active_provider"
+	activeProfileKey  = "active_profile"
 )
 
 type (
@@ -11,5 +12,6 @@ type (
 		DisplayName    string
 		OllamaAddress  string
 		ActiveProvider string
+		ActiveProfile  string
 	}
 )

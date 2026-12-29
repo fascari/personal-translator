@@ -4,9 +4,11 @@ import "errors"
 
 var (
 	ErrNoText         = errors.New("there is no text to translate")
+	ErrInvalidRequest = errors.New("the request is not valid")
 	ErrNoResult       = errors.New("the model returned no text")
 	ErrNoProvider     = errors.New("no provider was chosen")
 	ErrNotRunning     = errors.New("the provider is not running")
+	ErrNotLocal       = errors.New("the profile allows only local models")
 	ErrNoModel        = errors.New("the provider has no model to use")
 	ErrTextRejected   = errors.New("the provider did not accept the text")
 	ErrSignInRequired = errors.New("the provider needs a sign-in")

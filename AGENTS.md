@@ -31,13 +31,14 @@ Run `task check` before reporting any change as done. Inside `frontend/`, `pnpm 
 ```
 main.go             boots only: logger, composition, Wails run
 internal/desktop/   the composition and the services bound to the frontend
-internal/translate/ provider-agnostic translation: the versioned prompt, the built-in profile, failure classes
+internal/translate/ provider-agnostic requests: Translate, Improve and Explain, tones, the versioned prompt, failure classes
+internal/profile/   voice profiles: the versioned JSON document, embedded built-ins, the SQLite store
 internal/openai/    Sign in with ChatGPT: the flow, loopback callback, ID token checks, accounts, token refresh, sign-out. Model list and Responses streaming
 internal/ollama/    Ollama over its native API: address rules, detection, local models, chat streaming
 internal/routing/   billing policy: which billing classes a request may use
 internal/connection/ provider-agnostic connections table, with the model chosen for each
 internal/database/  app.db: WAL, 0600, embedded SQL migrations run by goose
-internal/settings/  key-value settings: the host ID, the local user's name, the Ollama address, the active provider
+internal/settings/  key-value settings: the host ID, the local user's name, the Ollama address, the active provider, the active profile
 internal/keychain/  macOS Keychain store, and keychaintest for an in-memory one
 frontend/           React, TypeScript and Tailwind
 build/              Wails build assets and Taskfiles for macOS
@@ -50,6 +51,8 @@ build/              Wails build assets and Taskfiles for macOS
 ## Go
 
 Follow the `go-*` skills and the project's `.golangci.yml`. Tests use testify `require`, multiline table rows and the `TestSubject_ShouldOutcome` naming from `go-testing`. JSON in `testdata`, `.ndjson` included, is formatted with two spaces and one field per line. Only `.sse` keeps each `data:` on one line, because the protocol needs it. Tests that use SQLite in `t.TempDir()` or a loopback fake server (`httptest`) run in the default suite, so `task check` covers migrations and the OAuth checks. Only the real Keychain and live providers go behind `//go:build integration`.
+
+After a change to a prompt template or to the profile schema, the maintainer runs `go test -tags quality -count=1 -v -run QualityPairs ./internal/desktop`. It translates the private pairs in `~/.ai-memory/personal-translator/specs/v1/quality-pairs.md` with `~/.ai-memory/personal-translator/personal-profile.json` and prints input, expected and actual for a manual review. It uses the signed-in ChatGPT account and its plan, and macOS may ask for Keychain access.
 
 ## Frontend conventions
 
@@ -68,7 +71,7 @@ Follow the `go-*` skills and the project's `.golangci.yml`. Tests use testify `r
 - Wails gets its logger through `newWailsLogger`, which drops Debug. At that level Wails logs the arguments and result of every bound call, which includes the user's text.
 - Never log source text, results, tokens or `id_token_hint`. Never put them in an error message or a file. Tokens never go to the frontend, and a result goes there only as the answer to its own request.
 - Diagnostics keep the HTTP status, the error code and `x-request-id`, only in memory or in development logs.
-- No telemetry and no analytics. Text reaches a provider only after an explicit user action. Background calls are allowed only for a connection the user already made, such as token refresh, model lists and Ollama version detection.
+- No telemetry and no analytics. Text reaches a provider only after an explicit user action. A profile marked local-only reaches only Ollama on this Mac, and any other provider is refused before a request. Background calls are allowed only for a connection the user already made, such as token refresh, model lists and Ollama version detection.
 - Credentials live only in the macOS Keychain. Everything else the app stores is in SQLite under `os.UserConfigDir()/PersonalTranslator/`.
 
 ## Verify recipe
@@ -77,7 +80,7 @@ Tests cannot show the native window, the menu or the Keychain, so a change with 
 
 1. Run `task dev`. The window opens with the text box.
 2. Copy some text in another app, click the text box and press Cmd+V, Cmd+Z and Cmd+C. All three must work.
-3. Once sign-in exists, sign in, translate, cancel, regenerate and copy. Sign out, check that step 4 finds no Keychain item, and sign in again. The connection keeps its id, and ChatGPT may ask for consent and send an email again.
+3. Once sign-in exists, sign in, translate, cancel, translate again and copy. Sign out, check that step 4 finds no Keychain item, and sign in again. The connection keeps its id, and ChatGPT may ask for consent and send an email again.
 4. Check that the Keychain holds the app's item with `security find-generic-password` and that no token reached disk. Run `sqlite3 app.db .dump | grep -E 'access_token|refresh_token|eyJ|"(access|refresh|identity)":'` and `grep -a -E 'access_token|refresh_token|eyJ|"(access|refresh|identity)":' app.db-wal` inside the app's folder under `os.UserConfigDir()`. Both must find nothing. Run `grep -r` with the same pattern over the rest of that folder too.
 
 ## Git

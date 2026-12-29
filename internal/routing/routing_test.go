@@ -46,6 +46,26 @@ func TestPolicy_Check_ShouldNeverAllowAnUnexpectedCharge(t *testing.T) {
 			class:   "",
 			wantErr: ErrUnknownBilling,
 		},
+		{
+			name:   "should allow a local provider when only those are allowed",
+			policy: Policy{LocalOnly: true},
+			class:  "local",
+		},
+		{
+			name:    "should refuse a subscription when only local providers are allowed",
+			policy:  Policy{LocalOnly: true},
+			class:   "subscription",
+			wantErr: ErrNotLocal,
+		},
+		{
+			name: "should refuse an allowed metered provider when only local ones are allowed",
+			policy: Policy{
+				AllowMetered: true,
+				LocalOnly:    true,
+			},
+			class:   "metered",
+			wantErr: ErrNotLocal,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
