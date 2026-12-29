@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "Neutral",
+  "description": "Natural, everyday language with no personal voice",
+  "instructions": "Write natural, everyday language with simple words, and with contractions where the language has them. Do not make the text more polished than the source.",
+  "audience": "",
+  "formality": "",
+  "defaultTone": "casual",
+  "defaultOperation": "translate",
+  "languages": {
+    "source": "pt-BR",
+    "target": "en-US"
+  },
+  "terms": [],
+  "examples": [],
+  "localOnly": false
+}

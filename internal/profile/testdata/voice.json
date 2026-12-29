@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "name": "Ana",
+  "description": "Chat with the team",
+  "instructions": "Write <b>short</b> sentences & keep the jokes.",
+  "audience": "Engineers",
+  "formality": "Never stiff",
+  "defaultTone": "professional",
+  "defaultOperation": "improve",
+  "languages": {
+    "source": "en-US",
+    "target": "pt-BR"
+  },
+  "terms": [
+    {
+      "text": "deploy",
+      "translation": ""
+    },
+    {
+      "text": "reunião",
+      "translation": "sync"
+    }
+  ],
+  "examples": [
+    {
+      "source": "Bora almoçar?",
+      "result": "Lunch?"
+    }
+  ],
+  "localOnly": true
+}
