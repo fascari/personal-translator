@@ -32,6 +32,8 @@ You can turn off the automatic update check in Settings > General. With it off, 
 | Profiles, settings, the name and email of the connected account | `~/Library/Application Support/PersonalTranslator/app.db` |
 | History | The same file, only while Save history is on |
 
+If you turn on Open at login, macOS keeps the app in its own list of login items. The app stores nothing about it.
+
 History is off until you turn it on. It holds the source text, the result and how each one was made. You can delete one entry or all of them, or have old entries deleted after 7, 30 or 90 days. Deleting an entry also erases its text from the file.
 
 The app doesn't encrypt that file. Only your macOS user can read it, and FileVault encrypts the whole disk if you turn it on.
@@ -41,6 +43,7 @@ The app never writes your text, results or tokens to a log.
 ## Removing everything
 
 1. Disconnect ChatGPT in the app, which ends the session and deletes the tokens from the Keychain.
-2. Delete Personal Translator from Applications.
-3. Delete the folder `~/Library/Application Support/PersonalTranslator`.
-4. Delete `~/Library/WebKit/com.fascari.personaltranslator` and `~/Library/Caches/com.fascari.personaltranslator`, which macOS creates for the window of the app.
+2. Turn off Open at login in Settings > General, if it is on.
+3. Delete Personal Translator from Applications.
+4. Delete the folder `~/Library/Application Support/PersonalTranslator`.
+5. Delete `~/Library/WebKit/com.fascari.personaltranslator` and `~/Library/Caches/com.fascari.personaltranslator`, which macOS creates for the window of the app.

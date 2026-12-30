@@ -40,6 +40,12 @@ Click the menu bar icon for the quick panel, a small window that opens over the 
 
 The panel uses your active profile with its default tone. It translates Portuguese to English and English to Portuguese, and asks when it can't tell the language. Esc cancels a running request. Esc again, a click outside or another click on the icon hides the panel, and your text and result stay until you clear them or quit.
 
+### Open at login
+
+To have the icon there when you log in to your Mac, turn on Open at login in Settings > General. Only the icon appears, and opening the app yourself still shows its window. You can also remove it in System Settings > General > Login Items & Extensions, and the switch follows. If macOS blocks it, the app says so and offers to open that page.
+
+Before you delete the app, turn Open at login off. If you already deleted it and macOS still lists it, select it under Open at Login in the same place in System Settings and click the minus button.
+
 ## Updates
 
 When a new version is out, the app says so in its window. Click Update and Restart to install it, and your profiles, settings and history stay. You can also choose Check for Updates… in the app menu, or turn off the automatic check in Settings > General.
