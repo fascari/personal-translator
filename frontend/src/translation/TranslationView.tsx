@@ -1,8 +1,8 @@
 import { useEffect, useImperativeHandle, useState } from "react";
 import type { ReactNode, Ref } from "react";
 import type {
+  Draft,
   Failure,
-  SavedResult,
   ShownResult,
   Translation,
   TranslationApi,
@@ -11,18 +11,10 @@ import { ResultPane } from "./ResultPane";
 import { SourcePane } from "./SourcePane";
 import type { LanguageProblem } from "./SourcePane";
 import { detectLanguage } from "./detectLanguage";
+import { isComposing } from "./isComposing";
 import type { Language, Operation } from "./options";
 import type { Composer } from "./useComposer";
 import { useTranslation } from "./useTranslation";
-
-// WebKit ends a composition before the Esc that closed it, so isComposing is
-// already false there and only this key code tells the two apart.
-const compositionKeyCode = 229;
-
-function isComposing(event: KeyboardEvent): boolean {
-  // eslint-disable-next-line @typescript-eslint/no-deprecated
-  return event.isComposing || event.keyCode === compositionKeyCode;
-}
 
 /** The refine box, dialogs and open lists do something else with Enter. */
 function hasOwnEnter(target: EventTarget | null): boolean {
@@ -50,8 +42,8 @@ interface Replacement {
 }
 
 export interface TranslationHandle {
-  /** Shows an earlier result with its text and choices, in place of what is there. */
-  open: (saved: SavedResult) => void;
+  /** Shows a text with its choices and its result, if it has one, in place of what is there. */
+  open: (draft: Draft, result?: ShownResult) => void;
 }
 
 interface TranslationViewProps {
@@ -87,14 +79,15 @@ export function TranslationView({
     explain: useTranslation(api, { onDone, onFailure, session }),
   };
   useImperativeHandle(ref, () => ({
-    open: (saved) => {
-      const { id, source: text, result, provider, model, ...choices } = saved;
-      composer.restore(saved);
-      setSource(text);
-      tabs[saved.operation].show({
-        request: { ...choices, text },
-        translation: { text: result, provider, model, historyId: id },
-      });
+    open: (draft, result) => {
+      composer.restore(draft);
+      setSource(draft.source);
+      if (result?.request.operation !== draft.operation) {
+        tabs[draft.operation].clear();
+      }
+      if (result) {
+        tabs[result.request.operation].show(result);
+      }
     },
   }));
   const { state, refineFailure, copyState, translate, cancel, copy } =

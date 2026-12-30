@@ -1,5 +1,6 @@
 import { Clipboard, Events } from "@wailsio/runtime";
 import { TranslationsService } from "../../bindings/github.com/fascari/personal-translator/internal/desktop";
+import type { TranslationDTO } from "../../bindings/github.com/fascari/personal-translator/internal/desktop";
 import { providerFailures, TranslationError } from "./api";
 import type { Delta, FailureKind, Translation, TranslationApi } from "./api";
 
@@ -38,6 +39,17 @@ function toTranslation({
   return { text, provider, model };
 }
 
+export function toFinished(result: TranslationDTO): Translation {
+  return {
+    ...toTranslation(result),
+    ...(result.historyId > 0 && { historyId: result.historyId }),
+    ...(result.historyFailed && { historyFailed: true }),
+    ...(result.otherFailures?.length && {
+      otherFailures: result.otherFailures,
+    }),
+  };
+}
+
 export const wailsTranslationApi: TranslationApi = {
   async translate(request, onDelta, signal) {
     const id = nextRequestId();
@@ -65,14 +77,7 @@ export const wailsTranslationApi: TranslationApi = {
           otherFailures: result.otherFailures ?? [],
         });
       }
-      return {
-        ...toTranslation(result),
-        ...(result.historyId > 0 && { historyId: result.historyId }),
-        ...(result.historyFailed && { historyFailed: true }),
-        ...(result.otherFailures?.length && {
-          otherFailures: result.otherFailures,
-        }),
-      };
+      return toFinished(result);
     } finally {
       stopListening();
     }

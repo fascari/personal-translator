@@ -3,6 +3,7 @@ import type { Connection, ConnectionsApi } from "./connections/api";
 import type { FallbacksApi } from "./fallbacks/api";
 import type { HistoryApi, HistoryEntry } from "./history/api";
 import type { ModelList, ModelsApi } from "./models/api";
+import type { PanelApi } from "./panel/api";
 import type { Profile, ProfileList, ProfilesApi } from "./profiles/api";
 import type { Settings, SettingsApi } from "./settings/api";
 import type { UpdatesApi } from "./updates/api";
@@ -89,6 +90,16 @@ export function fakeProfiles(
     importFile: vi.fn(() => Promise.resolve(null)),
     exportFile: vi.fn(() => Promise.resolve()),
     onChange: vi.fn(() => () => undefined),
+    ...overrides,
+  };
+}
+
+export function fakePanel(overrides: Partial<PanelApi> = {}): PanelApi {
+  return {
+    resize: vi.fn(() => Promise.resolve()),
+    hide: vi.fn(() => Promise.resolve()),
+    openInMain: vi.fn(() => Promise.resolve()),
+    onContent: vi.fn(() => () => undefined),
     ...overrides,
   };
 }

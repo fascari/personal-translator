@@ -8,6 +8,7 @@ import {
   fakeConnections,
   fakeHistory,
   fakeModels,
+  fakePanel,
   fakeProfiles,
   fakeSettings,
   fakeUpdates,
@@ -55,6 +56,7 @@ function renderApp({
 }: Overrides = {}) {
   render(
     <App
+      panel={fakePanel()}
       updates={updates}
       connections={fakeConnections({ list: () => Promise.resolve([ana]) })}
       history={fakeHistory({

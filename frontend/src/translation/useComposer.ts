@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { Draft } from "./api";
 import { detectLanguage } from "./detectLanguage";
 import { otherLanguage } from "./options";
 import type { Language, Operation, Tone } from "./options";
@@ -60,13 +61,7 @@ export function useComposer(profile: ComposerDefaults | undefined) {
       });
     },
     /** Brings back the choices of an earlier request. */
-    restore: (earlier: {
-      operation: Operation;
-      tone: Tone;
-      sourceLanguage: Language | undefined;
-      targetLanguage: Language;
-      source: string;
-    }) => {
+    restore: (earlier: Draft) => {
       // Detects again when it can, or the next text would be sent in this language.
       const isDetected =
         detectLanguage(earlier.source) === earlier.sourceLanguage;

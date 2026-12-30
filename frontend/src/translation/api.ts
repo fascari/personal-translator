@@ -54,17 +54,13 @@ export interface ShownResult {
   translation: Translation;
 }
 
-/** A result from before, with what is needed to show it again. */
-export interface SavedResult {
-  id: number;
+/** A text with the choices to run it. */
+export interface Draft {
   operation: Operation;
   tone: Tone;
   sourceLanguage: Language | undefined;
   targetLanguage: Language;
   source: string;
-  result: string;
-  provider: string;
-  model: string;
 }
 
 export const providerFailures = [

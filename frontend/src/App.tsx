@@ -1,14 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ToggleButton } from "react-aria-components";
 import type { ConnectionsApi } from "./connections/api";
-import { ChatGPTFailureCard } from "./connections/ChatGPTFailureCard";
 import { ChatGPTPlanBar } from "./connections/ChatGPTPlanBar";
 import { ConnectionsMenu } from "./connections/ConnectionsMenu";
-import { OllamaFailureCard } from "./connections/OllamaFailureCard";
+import { failureCard } from "./connections/failureCard";
 import { ProviderChoice } from "./connections/ProviderChoice";
 import { useConnections } from "./connections/useConnections";
-import type { ConnectionsState } from "./connections/useConnections";
-import type { HistoryApi } from "./history/api";
+import type { HistoryApi, HistoryEntry } from "./history/api";
 import { AddExample } from "./history/AddExample";
 import { HistoryOffer } from "./history/HistoryOffer";
 import { HistorySidebar } from "./history/HistorySidebar";
@@ -17,13 +15,13 @@ import { useRatings } from "./history/useRatings";
 import type { ModelsApi } from "./models/api";
 import { ModelSelector } from "./models/ModelSelector";
 import { OptionSelect } from "./OptionSelect";
+import type { PanelApi } from "./panel/api";
 import type { ProfilesApi } from "./profiles/api";
 import { ProfileSelector } from "./profiles/ProfileSelector";
 import { useProfiles } from "./profiles/useProfiles";
 import type { SettingsApi } from "./settings/api";
 import { useSettings } from "./settings/useSettings";
 import type {
-  Failure,
   ShownResult,
   Translation,
   TranslationApi,
@@ -43,6 +41,7 @@ interface AppProps {
   connections: ConnectionsApi;
   history: HistoryApi;
   models: ModelsApi;
+  panel: Pick<PanelApi, "onContent">;
   profiles: ProfilesApi;
   settings: SettingsApi;
   translation: TranslationApi;
@@ -53,6 +52,7 @@ export function App({
   connections,
   history,
   models,
+  panel,
   profiles,
   settings,
   translation,
@@ -82,6 +82,15 @@ export function App({
       }
     },
     [forget],
+  );
+  useEffect(
+    () =>
+      panel.onContent(({ draft, result }) => {
+        editor.current?.open(draft, result);
+        // The history does not announce a result that the panel saved.
+        setCompleted((current) => current + 1);
+      }),
+    [panel],
   );
   const renderActions = (result: ShownResult) => {
     const { historyId } = result.translation;
@@ -154,7 +163,7 @@ export function App({
           isSaving={saved?.history === "on"}
           onOpen={(entry) => {
             ratings.learn(entry.id, entry.rating);
-            editor.current?.open(entry);
+            editor.current?.open(entry, savedResult(entry));
           }}
         />
       )}
@@ -245,23 +254,11 @@ export function App({
   );
 }
 
-function failureCard({ kind }: Failure, state: ConnectionsState) {
-  switch (kind) {
-    case "other":
-    case "local_only":
-      return null;
-    case "not_running":
-    case "no_model":
-      return (
-        <OllamaFailureCard failure={kind} address={state.ollama?.label} />
-      );
-    default:
-      return (
-        <ChatGPTFailureCard
-          failure={kind}
-          hasAccount={state.chatgpt !== undefined}
-          onManageUsage={() => void state.manageUsage()}
-        />
-      );
-  }
+function savedResult(entry: HistoryEntry): ShownResult {
+  const { id, operation, sourceLanguage, targetLanguage } = entry;
+  const { source, result, provider, model } = entry;
+  return {
+    request: { operation, text: source, sourceLanguage, targetLanguage },
+    translation: { text: result, provider, model, historyId: id },
+  };
 }
