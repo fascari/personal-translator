@@ -30,7 +30,15 @@ shasum -a 256 ~/Downloads/PersonalTranslator-*.dmg
 
 ## Menu bar
 
-The app stays in the menu bar while it runs. Closing the window only hides it, and your text stays there. Click the icon in the menu bar or the Dock to bring the window back. To quit, press Cmd+Q in the app, or right-click the menu bar icon and choose Quit Personal Translator.
+The app stays in the menu bar while it runs. Closing the window only hides it, and your text stays there. Click the Dock icon, or right-click the menu bar icon and choose Open, to bring it back. To quit, press Cmd+Q in the app, or right-click the menu bar icon and choose Quit Personal Translator.
+
+Click the menu bar icon for the quick panel, a small window that opens over the app you are using:
+
+1. Type or paste your text and choose Translate, Improve or Explain.
+2. Press Enter to run it. Shift+Enter starts a new line.
+3. Copy the result, or click Open in main window to go on there. That replaces the text in the main window.
+
+The panel uses your active profile with its default tone. It translates Portuguese to English and English to Portuguese, and asks when it can't tell the language. Esc cancels a running request. Esc again, a click outside or another click on the icon hides the panel, and your text and result stay until you clear them or quit.
 
 ## Updates
 

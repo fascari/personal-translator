@@ -90,6 +90,7 @@ Tests cannot show the native window, the menu or the Keychain, so a change with 
 2. Copy some text in another app, click the text box and press Cmd+V, Cmd+Z and Cmd+C. All three must work.
 3. Once sign-in exists, sign in, translate, cancel, translate again and copy. Sign out, check that step 4 finds no Keychain item, and sign in again. The connection keeps its id, and ChatGPT may ask for consent and send an email again.
 4. Check that the Keychain holds the app's item with `security find-generic-password` and that no token reached disk. Run `sqlite3 app.db .dump | grep -E 'access_token|refresh_token|eyJ|"(access|refresh|identity)":'` and `grep -a -E 'access_token|refresh_token|eyJ|"(access|refresh|identity)":' app.db-wal` inside the app's folder under `os.UserConfigDir()`. Both must find nothing. Run `grep -r` with the same pattern over the rest of that folder too.
+5. With another app in front, click the menu bar icon. The quick panel opens on that screen with the text box focused, and the other app stays active. Paste, press Enter, press Esc to cancel, run again and copy. Click outside, reopen it and check that the text and result are still there. Repeat over an app in full screen.
 
 ## Git
 
