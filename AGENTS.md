@@ -25,6 +25,7 @@ Pin every dependency to an exact version, in `go.mod` (Wails stays on exactly 3.
 | `task dev` | Runs `wails3 dev` with hot reload for the Go code and the frontend. |
 | `task build` | Builds `bin/personal-translator`. |
 | `task package` | Builds the `.app` bundle with an ad-hoc signature. |
+| `task release VERSION=1.2.3` | Builds the DMG, the ZIP and `SHA256SUMS` of a version in `bin/release`. [CONTRIBUTING.md](CONTRIBUTING.md) has the steps to publish them. |
 
 Run `task check` before reporting any change as done. Inside `frontend/`, `pnpm run typecheck`, `pnpm run lint` and `pnpm run test` run one step at a time.
 
@@ -41,7 +42,8 @@ internal/history/   opt-in history of results: saving only while it is on, ratin
 internal/routing/   billing policy, which failures allow a fallback, and walking the fallback chain
 internal/connection/ provider-agnostic connections table, with the model chosen for each
 internal/database/  app.db: WAL, 0600, embedded SQL migrations run by goose
-internal/settings/  key-value settings: the host ID, the local user's name, the Ollama address, the active provider, the active profile, whether to save history and for how long, the fallback list, the frame of the main window
+internal/settings/  key-value settings: the host ID, the local user's name, the Ollama address, the active provider, the active profile, whether to save history and for how long, whether to check for updates, the fallback list, the frame of the main window
+internal/update/    finds a newer GitHub Release and downloads its ZIP for the Wails updater. Refuses a release without a checksum
 internal/keychain/  macOS Keychain store, and keychaintest for an in-memory one
 frontend/           React, TypeScript and Tailwind
 build/              Wails build assets and Taskfiles for macOS
@@ -75,7 +77,9 @@ After a change to a prompt template or to the profile schema, the maintainer run
 - Never log source text, results, tokens or `id_token_hint`. Never put them in an error message or a file. Tokens never go to the frontend, and a result goes there only as the answer to its own request.
 - The history is the one exception for source text and results. While the user has it on, they are stored in `app.db` and shown again in the History view. They are never logged or sent anywhere, and deleting an entry also erases its text from the file.
 - Diagnostics keep the HTTP status, the error code and `x-request-id`, only in memory or in development logs.
-- No telemetry and no analytics. Text reaches a provider only after an explicit user action. A profile marked local-only reaches only Ollama on this Mac, and any other provider is refused before a request. After a failure, text also goes to the next providers of the fallback list, which starts empty and only the user fills. Background calls are allowed only for a connection the user already made, such as token refresh, model lists and Ollama version detection.
+- No telemetry and no analytics. Text reaches a provider only after an explicit user action. A profile marked local-only reaches only Ollama on this Mac, and any other provider is refused before a request. After a failure, text also goes to the next providers of the fallback list, which starts empty and only the user fills. Background calls are allowed only for a connection the user already made, such as token refresh, model lists and Ollama version detection. The one exception is the update check, a request to GitHub Releases when the app opens and once a day. It sends no text, account or identifier of ours, and Settings can turn it off.
+- Only a build made with `task release` has a version. Any other build never checks for updates and has no menu item for it.
+- A change to what the app stores or sends also changes [PRIVACY.md](PRIVACY.md).
 - Credentials live only in the macOS Keychain. Everything else the app stores is in SQLite under `os.UserConfigDir()/PersonalTranslator/`.
 
 ## Verify recipe
