@@ -115,6 +115,9 @@ func dsn(dbPath string) string {
 	query.Add("_pragma", "journal_mode(WAL)")
 	// Otherwise the text of a deleted history entry stays readable in the file.
 	query.Add("_pragma", "secure_delete(ON)")
+	// Otherwise a transaction that reads before it writes fails at once when another one is writing,
+	// because SQLite does not apply busy_timeout there.
+	query.Add("_txlock", "immediate")
 	u := url.URL{
 		Scheme:   "file",
 		Path:     dbPath,

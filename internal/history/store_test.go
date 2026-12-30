@@ -215,6 +215,37 @@ func TestStore_SaveIfEnabled_ShouldStoreNothingWhenTheSecondReadFails(t *testing
 	require.Empty(t, h.list(t, ""))
 }
 
+func TestStore_SaveIfEnabled_ShouldWaitForAnotherWrite(t *testing.T) {
+	h := openStore(t)
+	other, err := h.db.BeginTx(t.Context(), nil)
+	require.NoError(t, err)
+	_, err = other.ExecContext(t.Context(), `INSERT INTO settings (key, value) VALUES ('k', 'v')`)
+	require.NoError(t, err)
+
+	saved := make(chan error, 1)
+	go func() {
+		_, err := h.store.SaveIfEnabled(t.Context(), Entry{Source: "oi"})
+		saved <- err
+	}()
+	select {
+	case err := <-saved:
+		require.NoError(t, errors.Join(err, other.Rollback()))
+		require.Fail(t, "saved during the write of another connection")
+	case <-time.After(100 * time.Millisecond):
+	}
+	require.NoError(t, other.Commit())
+
+	require.NoError(t, <-saved)
+	page, err := h.store.List(t.Context(), Query{})
+	require.NoError(t, err)
+	want := Entry{
+		ID:        1,
+		CreatedAt: h.now,
+		Source:    "oi",
+	}
+	require.Equal(t, []Entry{want}, page.Entries)
+}
+
 func TestStore_List_ShouldSearchTheTexts(t *testing.T) {
 	h := openStore(t)
 	draft := translatedEntry("A reunião caiu")
