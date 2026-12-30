@@ -13,6 +13,7 @@ tasks:
           DEV: '{{.DEV}}'
           OUTPUT: '{{.OUTPUT}}'
           EXTRA_TAGS: '{{.EXTRA_TAGS}}'
+          RELEASE_VERSION: '{{.RELEASE_VERSION}}'
           OBFUSCATED: '{{.OBFUSCATED}}'
           GARBLE_ARGS: '{{.GARBLE_ARGS}}'
     vars:
@@ -39,7 +40,7 @@ tasks:
       - wails3 tool prepare-macos-output --dir "{{.BIN_DIR}}"
       - '{{if eq .OBFUSCATED "true"}}garble {{.GARBLE_ARGS}} build{{else}}go build{{end}} {{.BUILD_FLAGS}} -o "{{.OUTPUT}}"'
     vars:
-      BUILD_FLAGS: '{{if eq .DEV "true"}}{{if or .EXTRA_TAGS (eq .OBFUSCATED "true")}}-tags {{if eq .OBFUSCATED "true"}}wails_obfuscated{{if .EXTRA_TAGS}},{{end}}{{end}}{{.EXTRA_TAGS}} {{end}}-buildvcs=false -gcflags=all="-l"{{else}}-tags production{{if eq .OBFUSCATED "true"}},wails_obfuscated{{end}}{{if .EXTRA_TAGS}},{{.EXTRA_TAGS}}{{end}} -trimpath -buildvcs=false -ldflags="-w -s"{{end}}'
+      BUILD_FLAGS: '{{if eq .DEV "true"}}{{if or .EXTRA_TAGS (eq .OBFUSCATED "true")}}-tags {{if eq .OBFUSCATED "true"}}wails_obfuscated{{if .EXTRA_TAGS}},{{end}}{{end}}{{.EXTRA_TAGS}} {{end}}-buildvcs=false -gcflags=all="-l"{{else}}-tags production{{if eq .OBFUSCATED "true"}},wails_obfuscated{{end}}{{if .EXTRA_TAGS}},{{.EXTRA_TAGS}}{{end}} -trimpath -buildvcs=false -ldflags="-w -s{{if .RELEASE_VERSION}} -X main.version={{.RELEASE_VERSION}}{{end}}"{{end}}'
       DEFAULT_OUTPUT: '{{.BIN_DIR}}/{{.APP_NAME}}'
       OUTPUT: '{{ .OUTPUT | default .DEFAULT_OUTPUT }}'
     env:
@@ -57,10 +58,12 @@ tasks:
         vars:
           ARCH: amd64
           OUTPUT: "{{.BIN_DIR}}/{{.APP_NAME}}-amd64"
+          RELEASE_VERSION: '{{.RELEASE_VERSION}}'
       - task: build
         vars:
           ARCH: arm64
           OUTPUT: "{{.BIN_DIR}}/{{.APP_NAME}}-arm64"
+          RELEASE_VERSION: '{{.RELEASE_VERSION}}'
     cmds:
       - task: build:universal:lipo:native
 
@@ -100,7 +103,42 @@ tasks:
         fi
       - cp "{{.BIN_DIR}}/{{.APP_NAME}}" "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/MacOS"
       - cp build/darwin/Info.plist "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents"
+      - |
+        if [ -n "{{.RELEASE_VERSION}}" ]; then
+          plutil -replace CFBundleShortVersionString -string "{{.RELEASE_VERSION}}" "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Info.plist"
+          plutil -replace CFBundleVersion -string "{{.RELEASE_VERSION}}" "{{.BIN_DIR}}/{{.APP_NAME}}.app/Contents/Info.plist"
+        fi
       - task: '{{if eq OS "darwin"}}codesign:adhoc{{else}}codesign:skip{{end}}'
+
+  release:
+    summary: Builds the files of a GitHub Release, a DMG to install from and a ZIP for the updater
+    requires:
+      vars: [VERSION]
+    preconditions:
+      - sh: echo "{{.VERSION}}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'
+        msg: "VERSION must look like 1.2.3, without a v."
+    vars:
+      RELEASE_DIR: "{{.BIN_DIR}}/release"
+      RELEASE_APP: "{{.BIN_DIR}}/release/dmg/Personal Translator.app"
+      # The updater looks for this name, see internal/update.
+      RELEASE_NAME: "PersonalTranslator-{{.VERSION}}"
+    cmds:
+      - task: build:universal
+        vars:
+          RELEASE_VERSION: '{{.VERSION}}'
+      - task: create:app:bundle
+        vars:
+          RELEASE_VERSION: '{{.VERSION}}'
+      - test -n "{{.BIN_DIR}}" && rm -rf -- "{{.RELEASE_DIR}}"
+      - mkdir -p "{{.RELEASE_DIR}}/dmg"
+      - ditto "{{.BIN_DIR}}/{{.APP_NAME}}.app" "{{.RELEASE_APP}}"
+      - codesign --verify --deep --strict "{{.RELEASE_APP}}"
+      # Without extended attributes, because the updater refuses a ZIP with a second folder at the top.
+      - ditto -c -k --norsrc --noextattr --keepParent "{{.RELEASE_APP}}" "{{.RELEASE_DIR}}/{{.RELEASE_NAME}}.zip"
+      - ln -s /Applications "{{.RELEASE_DIR}}/dmg/Applications"
+      - hdiutil create -quiet -volname "Personal Translator" -srcfolder "{{.RELEASE_DIR}}/dmg" -format UDZO "{{.RELEASE_DIR}}/{{.RELEASE_NAME}}.dmg"
+      - rm -rf -- "{{.RELEASE_DIR}}/dmg"
+      - cd "{{.RELEASE_DIR}}" && shasum -a 256 "{{.RELEASE_NAME}}.dmg" "{{.RELEASE_NAME}}.zip" > SHA256SUMS
 
   codesign:adhoc:
     summary: Ad-hoc signs the app bundle (macOS only)

@@ -30,6 +30,13 @@ tasks:
     cmds:
       - task: "{{.GOOS}}:package"
 
+  release:
+    summary: Builds the DMG, the ZIP and the checksums of a version, as in `task release VERSION=1.2.3`
+    cmds:
+      - task: "{{.GOOS}}:release"
+        vars:
+          VERSION: '{{.VERSION}}'
+
   run:
     summary: Runs the application
     cmds:
