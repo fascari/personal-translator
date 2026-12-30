@@ -9,6 +9,7 @@ const (
 
 type (
 	menuActions struct {
+		togglePanel  func()
 		openMain     func()
 		openSettings func()
 		// Nil in a build without a version, because nothing tells it which release is newer.

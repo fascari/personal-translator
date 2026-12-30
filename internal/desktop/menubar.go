@@ -19,7 +19,7 @@ func addMenuBarIcon(app *application.App, version string, actions menuActions) {
 		OnClick(func() {
 			// Wails calls this on the main thread, where a change to the window in progress would deadlock,
 			// because it holds a lock that opening takes while it waits for that thread.
-			go actions.openMain()
+			go actions.togglePanel()
 		})
 }
 

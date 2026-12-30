@@ -46,6 +46,7 @@ type (
 
 	shell struct {
 		window  *mainWindow
+		panel   *quickPanel
 		updates *UpdatesService
 	}
 )
@@ -65,6 +66,7 @@ func New(ctx context.Context, opts Options) (*application.App, error) {
 		return nil, err
 	}
 	actions := menuActions{
+		togglePanel:  native.panel.toggle,
 		openMain:     native.window.show,
 		openSettings: openSettings,
 	}
@@ -73,13 +75,10 @@ func New(ctx context.Context, opts Options) (*application.App, error) {
 	}
 	app.Menu.SetApplicationMenu(newMenu(actions))
 	addMenuBarIcon(app, opts.Version, actions)
-	// Cancels the event, because Wails would answer it by showing every hidden window.
-	app.Event.RegisterApplicationEventHook(events.Mac.ApplicationShouldHandleReopen, func(event *application.ApplicationEvent) {
-		event.Cancel()
-		native.window.reopen()
-	})
+	app.Event.RegisterApplicationEventHook(events.Mac.ApplicationShouldHandleReopen, native.reopen)
 	// Waits for the start, because Wails lists the screens only then.
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		native.panel.create(app)
 		native.window.open(ctx, app)
 	})
 	return app, nil
@@ -138,6 +137,7 @@ func newAppOptions(ctx context.Context, opts Options, openSettings func()) (appl
 			application.NewService(composeFallbacks(opts.Logger, preferences)),
 			application.NewService(NewWindowService(native.window)),
 			application.NewService(native.updates),
+			application.NewService(composeQuickPanel(native)),
 		)...),
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(opts.Assets),
@@ -246,9 +246,29 @@ func composeShell(ctx context.Context, opts Options, preferences settings.Store)
 		},
 	})
 	return shell{
-		window:  window,
+		window: window,
+		panel: newQuickPanel(quickPanelOptions{
+			ClickedArea: clickedWorkArea,
+			OnMain:      application.InvokeSync,
+		}),
 		updates: updates,
 	}
+}
+
+// reopen cancels the event, because Wails would answer it by showing every hidden window, the panel too.
+func (s shell) reopen(event *application.ApplicationEvent) {
+	event.Cancel()
+	s.window.reopen()
+}
+
+func composeQuickPanel(native shell) *QuickPanelService {
+	return NewQuickPanelService(QuickPanelOptions{
+		Panel:    native.panel,
+		OpenMain: native.window.show,
+		Emit: func(content PanelContentDTO) {
+			application.Get().Event.Emit(panelContentEvent, content)
+		},
+	})
 }
 
 func startUpdater(target *updater.Updater, opts Options) error {

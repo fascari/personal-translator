@@ -468,3 +468,20 @@ func TestNewAppOptions_ShouldCloseSignInAndDatabaseOnShutdown(t *testing.T) {
 	require.Contains(t, logs.String(), openai.ErrClosed.Error())
 	require.NoFileExists(t, filepath.Join(dir, databaseFile+"-wal"))
 }
+
+func TestShell_Reopen_ShouldBringBackOnlyTheMainWindow(t *testing.T) {
+	native := hiddenPanel()
+	window := &fakeWindow{bounds: windowedFrame()}
+	s := shell{
+		window: mainWindowIn(settings.New(openDatabase(t)), window),
+		panel:  quickPanelIn(laptopScreen(), native),
+	}
+	s.window.close(t.Context())
+	event := &application.ApplicationEvent{}
+
+	s.reopen(event)
+
+	require.True(t, event.IsCancelled())
+	require.False(t, window.isHidden)
+	require.Equal(t, *hiddenPanel(), *native)
+}

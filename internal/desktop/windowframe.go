@@ -32,3 +32,14 @@ func fitFrame(frame application.Rect, areas []application.Rect) application.Rect
 	frame.Y = min(max(frame.Y, area.Y), area.Y+area.Height-frame.Height)
 	return frame
 }
+
+// panelFrame centers the starting height and not the current one, so the top stays still while the panel grows.
+func panelFrame(area application.Rect, height int) application.Rect {
+	top := area.Y + (area.Height-panelHeight)/2
+	return application.Rect{
+		X:      area.X + (area.Width-panelWidth)/2,
+		Y:      top,
+		Width:  panelWidth,
+		Height: min(height, area.Y+area.Height-top),
+	}
+}

@@ -44,3 +44,11 @@ func workAreas(screens []*application.Screen) []application.Rect {
 	}
 	return areas
 }
+
+func clickedWorkArea() application.Rect {
+	screen := application.Get().Screen.ScreenNearestDipPoint(mousePosition())
+	if screen == nil {
+		return application.Rect{}
+	}
+	return screen.WorkArea
+}
