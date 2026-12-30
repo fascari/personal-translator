@@ -1,11 +1,54 @@
 package desktop
 
 import (
+	"errors"
 	"log/slog"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
+
+var (
+	errLoginItem = errors.New("the login item is not available")
+)
+
+type (
+	fakeLoginItem struct {
+		state     loginItemState
+		stateErr  error
+		changeErr error
+		shown     int
+	}
+)
+
+func (f *fakeLoginItem) State() (loginItemState, error) {
+	return f.state, f.stateErr
+}
+
+func (f *fakeLoginItem) Enable() error {
+	if f.changeErr == nil {
+		f.state = loginItemOn
+	}
+	return f.changeErr
+}
+
+func (f *fakeLoginItem) Disable() error {
+	if f.changeErr == nil {
+		f.state = loginItemOff
+	}
+	return f.changeErr
+}
+
+func (f *fakeLoginItem) ShowInSystemSettings() {
+	f.shown++
+}
+
+func loginSettingsFor(item *fakeLoginItem) *SettingsService {
+	return NewSettingsService(SettingsOptions{
+		LoginItem: item,
+		Logger:    slog.New(slog.DiscardHandler),
+	})
+}
 
 func settingsServiceFor(access ollamaAccess, changes *int) *SettingsService {
 	return NewSettingsService(SettingsOptions{
@@ -211,4 +254,105 @@ func TestSettingsService_Open_ShouldOpenTheWindow(t *testing.T) {
 	svc.Open()
 
 	require.Equal(t, 1, opened)
+}
+
+func TestSettingsService_OpenAtLogin_ShouldSayWhatMacOSSays(t *testing.T) {
+	for _, want := range []loginItemState{loginItemOff, loginItemOn, loginItemBlocked} {
+		t.Run("should be "+string(want), func(t *testing.T) {
+			got, err := loginSettingsFor(&fakeLoginItem{state: want}).OpenAtLogin()
+
+			require.NoError(t, err)
+			require.Equal(t, string(want), got)
+		})
+	}
+}
+
+func TestSettingsService_SaveOpenAtLogin_ShouldAnswerWithTheNewState(t *testing.T) {
+	tests := []struct {
+		name string
+		item fakeLoginItem
+		isOn bool
+		want string
+	}{
+		{
+			name: "should turn on",
+			item: fakeLoginItem{state: loginItemOff},
+			isOn: true,
+			want: "on",
+		},
+		{
+			name: "should turn off",
+			item: fakeLoginItem{state: loginItemOn},
+			want: "off",
+		},
+		{
+			name: "should say that System Settings blocks it",
+			item: fakeLoginItem{
+				state:     loginItemBlocked,
+				changeErr: errLoginItem,
+			},
+			isOn: true,
+			want: "blocked",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := loginSettingsFor(&tt.item).SaveOpenAtLogin(tt.isOn)
+
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestSettingsService_SaveOpenAtLogin_ShouldReportARefusal(t *testing.T) {
+	tests := []struct {
+		name  string
+		state loginItemState
+		isOn  bool
+	}{
+		{
+			name:  "should report it when turning on",
+			state: loginItemOff,
+			isOn:  true,
+		},
+		{
+			name:  "should report it when turning off",
+			state: loginItemOn,
+		},
+		{
+			name:  "should report it when turning off a blocked item",
+			state: loginItemBlocked,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := loginSettingsFor(&fakeLoginItem{
+				state:     tt.state,
+				changeErr: errLoginItem,
+			}).SaveOpenAtLogin(tt.isOn)
+
+			require.EqualError(t, err, "macOS did not accept this change. Try again.")
+			require.Empty(t, got)
+		})
+	}
+}
+
+func TestSettingsService_ShouldReportAnUnreadableLoginItem(t *testing.T) {
+	const unreadable = "macOS did not say whether the app opens at login. Try again."
+	svc := loginSettingsFor(&fakeLoginItem{stateErr: errLoginItem})
+
+	_, loadErr := svc.OpenAtLogin()
+	_, saveErr := svc.SaveOpenAtLogin(true)
+
+	require.EqualError(t, loadErr, unreadable)
+	require.EqualError(t, saveErr, unreadable)
+}
+
+func TestSettingsService_ShowLoginItems_ShouldOpenSystemSettings(t *testing.T) {
+	var item fakeLoginItem
+
+	loginSettingsFor(&item).ShowLoginItems()
+
+	require.Equal(t, 1, item.shown)
 }

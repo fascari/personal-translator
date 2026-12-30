@@ -9,6 +9,9 @@ const service = vi.hoisted(() => ({
   SaveHistory: vi.fn(),
   SaveHistoryRetention: vi.fn(),
   SaveUpdateChecks: vi.fn(),
+  OpenAtLogin: vi.fn(),
+  SaveOpenAtLogin: vi.fn(),
+  ShowLoginItems: vi.fn(),
   Open: vi.fn(),
 }));
 
@@ -68,6 +71,18 @@ describe("wailsSettingsApi", () => {
     await expect(wailsSettingsApi.saveUpdateChecks(false)).resolves.toEqual(off);
 
     expect(service.SaveUpdateChecks).toHaveBeenCalledExactlyOnceWith(false);
+  });
+
+  it("should read and change opening at login in Go", async () => {
+    service.OpenAtLogin.mockResolvedValue("blocked");
+    service.SaveOpenAtLogin.mockResolvedValue("on");
+
+    await expect(wailsSettingsApi.openAtLogin()).resolves.toBe("blocked");
+    await expect(wailsSettingsApi.saveOpenAtLogin(true)).resolves.toBe("on");
+    await wailsSettingsApi.showLoginItems();
+
+    expect(service.SaveOpenAtLogin).toHaveBeenCalledExactlyOnceWith(true);
+    expect(service.ShowLoginItems).toHaveBeenCalledOnce();
   });
 
   it("should open the Settings window", async () => {

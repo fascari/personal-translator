@@ -55,6 +55,8 @@ func New(ctx context.Context, opts Options) (*application.App, error) {
 	// Goes first, because the process that swaps an update must not open the database.
 	updater.HandleHelperMode()
 
+	openedAtLogin := watchLaunch()
+
 	openSettings := newSettingsOpener()
 	appOptions, native, err := newAppOptions(ctx, opts, openSettings)
 	if err != nil {
@@ -79,7 +81,7 @@ func New(ctx context.Context, opts Options) (*application.App, error) {
 	// Waits for the start, because Wails lists the screens only then.
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		native.panel.create(app)
-		native.window.open(ctx, app)
+		native.window.open(ctx, app, openedAtLogin())
 	})
 	return app, nil
 }
@@ -303,6 +305,7 @@ func newLocalServices(opts Options, access ollamaAccess, openSettings func()) []
 			Ollama:      access,
 			DefaultName: opts.UserName,
 			OpenWindow:  openSettings,
+			LoginItem:   macLoginItem{},
 			Logger:      opts.Logger,
 			Changed:     emitStateChanged,
 		})),

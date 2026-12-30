@@ -44,6 +44,8 @@ type (
 		native   nativeWindow
 		sidebar  int
 		isHidden bool
+		// Kept because the user can ask for the window before it exists, and at login it would open hidden.
+		wasAskedFor bool
 	}
 )
 
@@ -54,17 +56,13 @@ func newMainWindow(preferences settings.Store, logger *slog.Logger) *mainWindow 
 	}
 }
 
-func (w *mainWindow) open(ctx context.Context, app *application.App) {
+func (w *mainWindow) open(ctx context.Context, app *application.App, isAtLogin bool) {
 	areas := waitForWorkAreas(ctx, app.Screen.GetAll)
-	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:     appName,
-		Width:     defaultWidth,
-		Height:    defaultHeight,
-		MinWidth:  minWidth,
-		MinHeight: minHeight,
-		URL:       "/",
-		Mac:       nativeLook(),
-	})
+
+	// Held until the window exists, so a click on the Dock icon in between waits and then shows it.
+	w.changing.Lock()
+	defer w.changing.Unlock()
+	window := app.Window.NewWithOptions(w.options(isAtLogin))
 	w.restore(ctx, window, areas)
 
 	// A hook and not a listener, because Wails destroys the window in a listener of this event.
@@ -75,6 +73,23 @@ func (w *mainWindow) open(ctx context.Context, app *application.App) {
 	window.OnWindowEvent(events.Mac.WindowDidExitFullScreen, func(*application.WindowEvent) {
 		w.finishClosing(ctx)
 	})
+}
+
+func (w *mainWindow) options(isAtLogin bool) application.WebviewWindowOptions {
+	w.mu.Lock()
+	w.isHidden = isAtLogin && !w.wasAskedFor
+	isHidden := w.isHidden
+	w.mu.Unlock()
+	return application.WebviewWindowOptions{
+		Title:     appName,
+		Width:     defaultWidth,
+		Height:    defaultHeight,
+		MinWidth:  minWidth,
+		MinHeight: minHeight,
+		URL:       "/",
+		Hidden:    isHidden,
+		Mac:       nativeLook(),
+	}
 }
 
 func (w *mainWindow) restore(ctx context.Context, native nativeWindow, areas []application.Rect) {
@@ -150,6 +165,9 @@ func (w *mainWindow) show() {
 
 	native := w.markHidden(false)
 	if native == nil {
+		w.mu.Lock()
+		w.wasAskedFor = true
+		w.mu.Unlock()
 		return
 	}
 	native.UnMinimise()
@@ -163,7 +181,7 @@ func (w *mainWindow) reopen() {
 	w.mu.Lock()
 	native, isHidden := w.native, w.isHidden
 	w.mu.Unlock()
-	if native != nil && (isHidden || native.IsMinimised()) {
+	if native == nil || isHidden || native.IsMinimised() {
 		w.show()
 	}
 }

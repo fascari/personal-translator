@@ -197,6 +197,7 @@ func TestNewAppOptions_ShouldStartWithNoProviderChosen(t *testing.T) {
 	require.NoError(t, err)
 
 	require.Empty(t, listed)
+	require.Equal(t, macLoginItem{}, saved.loginItem)
 	require.Equal(t, SettingsDTO{
 		DisplayName:   "Ana Souza",
 		OllamaAddress: "http://127.0.0.1:11434",

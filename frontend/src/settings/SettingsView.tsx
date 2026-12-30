@@ -24,6 +24,7 @@ import { useProfileEditing } from "../profiles/useProfileEditing";
 import { secondaryButton } from "../translation/buttonStyles";
 import { UpdateSettings } from "../updates/UpdateSettings";
 import type { Settings, SettingsApi } from "./api";
+import { LoginSettings } from "./LoginSettings";
 import { SavedField } from "./SavedField";
 import { useSettings } from "./useSettings";
 
@@ -92,6 +93,7 @@ export function SettingsView({
             value={settings.displayName}
             onSave={saved.saveDisplayName}
           />
+          <LoginSettings api={api} />
           <HistorySettings
             api={history}
             settings={settings}

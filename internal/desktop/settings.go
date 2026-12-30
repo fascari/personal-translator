@@ -17,6 +17,13 @@ const (
 )
 
 type (
+	loginItem interface {
+		State() (loginItemState, error)
+		Enable() error
+		Disable() error
+		ShowInSystemSettings()
+	}
+
 	SettingsDTO struct {
 		DisplayName   string `json:"displayName"`
 		OllamaAddress string `json:"ollamaAddress"`
@@ -33,6 +40,7 @@ type (
 		Ollama      ollamaAccess
 		DefaultName string
 		OpenWindow  func()
+		LoginItem   loginItem
 		Logger      *slog.Logger
 		Changed     func()
 	}
@@ -42,6 +50,7 @@ type (
 		ollama      ollamaAccess
 		defaultName string
 		openWindow  func()
+		loginItem   loginItem
 		logger      *slog.Logger
 		changed     func()
 	}
@@ -53,6 +62,7 @@ func NewSettingsService(opts SettingsOptions) *SettingsService {
 		ollama:      opts.Ollama,
 		defaultName: opts.DefaultName,
 		openWindow:  opts.OpenWindow,
+		loginItem:   opts.LoginItem,
 		logger:      opts.Logger,
 		changed:     opts.Changed,
 	}
@@ -146,4 +156,33 @@ func (s *SettingsService) SaveUpdateChecks(ctx context.Context, isOn bool) (Sett
 	}
 	s.changed()
 	return s.Load(ctx)
+}
+
+func (s *SettingsService) OpenAtLogin() (string, error) {
+	state, err := s.loginItem.State()
+	if err != nil {
+		s.logger.Error("read the login item", "error", err)
+		return "", userMessage("macOS did not say whether the app opens at login. Try again.")
+	}
+	return string(state), nil
+}
+
+func (s *SettingsService) SaveOpenAtLogin(isOn bool) (string, error) {
+	change := s.loginItem.Disable
+	if isOn {
+		change = s.loginItem.Enable
+	}
+	changeErr := change()
+	state, err := s.OpenAtLogin()
+	// Not a failure when blocked, because the state then tells the user what to do about it.
+	isBlocked := isOn && state == string(loginItemBlocked)
+	if changeErr != nil && !isBlocked {
+		s.logger.Error("change the login item", "on", isOn, "error", changeErr)
+		return "", userMessage("macOS did not accept this change. Try again.")
+	}
+	return state, err
+}
+
+func (s *SettingsService) ShowLoginItems() {
+	s.loginItem.ShowInSystemSettings()
 }

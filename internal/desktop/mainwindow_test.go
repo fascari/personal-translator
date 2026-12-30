@@ -163,6 +163,53 @@ func TestMainWindow_Save_ShouldKeepTheLastFrameWhenThisOneSaysNothing(t *testing
 	}
 }
 
+func TestMainWindow_ShouldStayHiddenAtLoginUntilAskedFor(t *testing.T) {
+	native := &fakeWindow{isHidden: true}
+	w := newMainWindow(settings.New(openDatabase(t)), slog.New(slog.DiscardHandler))
+
+	opts := w.options(true)
+	w.native = native
+	w.reopen()
+
+	require.True(t, opts.Hidden)
+	require.False(t, native.isHidden)
+	require.Equal(t, 1, native.focused)
+}
+
+func TestMainWindow_Options_ShouldShowTheWindow(t *testing.T) {
+	tests := []struct {
+		name      string
+		isAtLogin bool
+		askEarly  func(*mainWindow)
+	}{
+		{
+			name:     "should show it when the user opens the app",
+			askEarly: func(*mainWindow) {},
+		},
+		{
+			name:      "should show it at login when Open was chosen before it existed",
+			isAtLogin: true,
+			askEarly:  (*mainWindow).show,
+		},
+		{
+			name:      "should show it at login when the Dock was clicked before it existed",
+			isAtLogin: true,
+			askEarly:  (*mainWindow).reopen,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			w := newMainWindow(settings.New(openDatabase(t)), slog.New(slog.DiscardHandler))
+			tt.askEarly(w)
+
+			opts := w.options(tt.isAtLogin)
+
+			require.False(t, opts.Hidden)
+			require.False(t, w.isHidden)
+		})
+	}
+}
+
 func TestMainWindow_ResizeForSidebar_ShouldTakeBackOnlyWhatItAdded(t *testing.T) {
 	native := &fakeWindow{
 		bounds: application.Rect{

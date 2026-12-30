@@ -2,8 +2,8 @@ import { SettingsService } from "../../bindings/github.com/fascari/personal-tran
 import { onStateChange } from "../stateChanges";
 import type { SettingsDTO } from "../../bindings/github.com/fascari/personal-translator/internal/desktop";
 import { known } from "../translation/options";
-import { historyChoices, retentions } from "./api";
-import type { Settings, SettingsApi } from "./api";
+import { historyChoices, openAtLoginStates, retentions } from "./api";
+import type { OpenAtLogin, Settings, SettingsApi } from "./api";
 
 const unreadable = "The settings could not be read.";
 
@@ -13,6 +13,10 @@ function toSettings(dto: SettingsDTO): Settings {
     history: known(historyChoices, dto.history, unreadable),
     historyRetention: known(retentions, dto.historyRetention, unreadable),
   };
+}
+
+function toOpenAtLogin(state: string): OpenAtLogin {
+  return known(openAtLoginStates, state, unreadable);
 }
 
 export const wailsSettingsApi: SettingsApi = {
@@ -38,6 +42,18 @@ export const wailsSettingsApi: SettingsApi = {
 
   async saveUpdateChecks(isOn) {
     return toSettings(await SettingsService.SaveUpdateChecks(isOn));
+  },
+
+  async openAtLogin() {
+    return toOpenAtLogin(await SettingsService.OpenAtLogin());
+  },
+
+  async saveOpenAtLogin(isOn) {
+    return toOpenAtLogin(await SettingsService.SaveOpenAtLogin(isOn));
+  },
+
+  async showLoginItems() {
+    await SettingsService.ShowLoginItems();
   },
 
   async open() {
