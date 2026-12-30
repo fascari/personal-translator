@@ -108,7 +108,7 @@ func updatesWith(t *testing.T, installer updateInstaller, preferences settings.S
 			return installer
 		},
 		Preferences: preferences,
-		FocusWindow: func() {},
+		ShowWindow:  func() {},
 		Now:         time.Now,
 		Logger:      slog.New(slog.DiscardHandler),
 		Changed: func() {
@@ -161,7 +161,7 @@ func TestUpdatesService_CheckNow_ShouldSayWhatItFound(t *testing.T) {
 }
 
 func TestUpdatesService_CheckNow_ShouldBringTheMainWindowForward(t *testing.T) {
-	native := &fakeWindow{}
+	native := &fakeWindow{isHidden: true}
 	preferences := settings.New(openDatabase(t))
 	svc := NewUpdatesService(t.Context(), UpdatesOptions{
 		Version: runningVersion,
@@ -169,14 +169,17 @@ func TestUpdatesService_CheckNow_ShouldBringTheMainWindowForward(t *testing.T) {
 			return &fakeInstaller{}
 		},
 		Preferences: preferences,
-		FocusWindow: mainWindowIn(preferences, native).focus,
+		ShowWindow:  mainWindowIn(preferences, native).show,
 		Logger:      slog.New(slog.DiscardHandler),
 		Changed:     func() {},
 	})
 
 	svc.checkNow()
 
-	require.Equal(t, 1, native.focused)
+	require.Equal(t, fakeWindow{
+		shown:   1,
+		focused: 1,
+	}, *native)
 }
 
 func TestUpdatesService_ShouldCheckOnItsOwnOnlyWhenAllowed(t *testing.T) {

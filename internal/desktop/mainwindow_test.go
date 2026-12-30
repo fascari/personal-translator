@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"bytes"
+	"context"
 	"log/slog"
 	"sync"
 	"testing"
@@ -18,7 +19,13 @@ type (
 
 		bounds       application.Rect
 		isFullscreen bool
-		focused      int
+		isMinimised  bool
+		isHidden     bool
+
+		isLeavingFullscreen bool
+
+		shown   int
+		focused int
 	}
 )
 
@@ -47,6 +54,44 @@ func (f *fakeWindow) SetPosition(x int, y int) {
 
 func (f *fakeWindow) Focus() {
 	f.focused++
+}
+
+func (f *fakeWindow) Show() application.Window {
+	f.isHidden = false
+	f.shown++
+	return f
+}
+
+func (f *fakeWindow) Hide() application.Window {
+	f.isHidden = true
+	return f
+}
+
+func (f *fakeWindow) UnFullscreen() {
+	f.isLeavingFullscreen = true
+}
+
+func (f *fakeWindow) IsMinimised() bool {
+	return f.isMinimised
+}
+
+func (f *fakeWindow) UnMinimise() {
+	f.isMinimised = false
+}
+
+func (f *fakeWindow) finishLeavingFullscreen(bounds application.Rect) {
+	f.isFullscreen = false
+	f.isLeavingFullscreen = false
+	f.bounds = bounds
+}
+
+func windowedFrame() application.Rect {
+	return application.Rect{
+		X:      200,
+		Y:      100,
+		Width:  800,
+		Height: 640,
+	}
 }
 
 func mainWindowIn(preferences settings.Store, native *fakeWindow) *mainWindow {
@@ -196,4 +241,144 @@ func TestMainWindow_ResizeForSidebar_ShouldKeepTheWidthWhenCallsOverlap(t *testi
 	w.resizeForSidebar(0)
 
 	require.Equal(t, 700, native.bounds.Width)
+}
+
+func TestMainWindow_Close_ShouldHideTheWindowAndSaveItsFrame(t *testing.T) {
+	preferences := settings.New(openDatabase(t))
+	native := &fakeWindow{bounds: windowedFrame()}
+	w := mainWindowIn(preferences, native)
+
+	w.close(t.Context())
+	got, err := preferences.WindowFrame(t.Context())
+
+	require.NoError(t, err)
+	require.Equal(t, settings.WindowFrame(windowedFrame()), got)
+	require.Equal(t, fakeWindow{
+		bounds:   windowedFrame(),
+		isHidden: true,
+	}, *native)
+}
+
+func TestMainWindow_Close_ShouldLeaveFullScreenBeforeItHides(t *testing.T) {
+	preferences := settings.New(openDatabase(t))
+	native := &fakeWindow{
+		bounds:       laptopScreen(),
+		isFullscreen: true,
+	}
+	w := mainWindowIn(preferences, native)
+
+	w.close(t.Context())
+	during := *native
+	native.finishLeavingFullscreen(windowedFrame())
+	w.finishClosing(t.Context())
+	got, err := preferences.WindowFrame(t.Context())
+
+	require.Equal(t, fakeWindow{
+		bounds:              laptopScreen(),
+		isFullscreen:        true,
+		isLeavingFullscreen: true,
+	}, during)
+	require.NoError(t, err)
+	require.Equal(t, settings.WindowFrame(windowedFrame()), got)
+	require.Equal(t, fakeWindow{
+		bounds:   windowedFrame(),
+		isHidden: true,
+	}, *native)
+}
+
+func TestMainWindow_FinishClosing_ShouldKeepAWindowThatIsWanted(t *testing.T) {
+	tests := []struct {
+		name string
+		act  func(ctx context.Context, w *mainWindow)
+		want fakeWindow
+	}{
+		{
+			name: "should stay when only full screen was left",
+			act:  func(context.Context, *mainWindow) {},
+			want: fakeWindow{bounds: windowedFrame()},
+		},
+		{
+			name: "should stay when it was opened again on the way out",
+			act: func(ctx context.Context, w *mainWindow) {
+				w.close(ctx)
+				w.show()
+			},
+			want: fakeWindow{
+				bounds:  windowedFrame(),
+				shown:   1,
+				focused: 1,
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			native := &fakeWindow{isFullscreen: true}
+			w := mainWindowIn(settings.New(openDatabase(t)), native)
+
+			tt.act(t.Context(), w)
+			native.finishLeavingFullscreen(windowedFrame())
+			w.finishClosing(t.Context())
+
+			require.Equal(t, tt.want, *native)
+		})
+	}
+}
+
+func TestMainWindow_ShouldComeBackInFront(t *testing.T) {
+	tests := []struct {
+		name   string
+		native fakeWindow
+		close  bool
+	}{
+		{
+			name:   "should show a closed window",
+			native: fakeWindow{bounds: windowedFrame()},
+			close:  true,
+		},
+		{
+			name: "should restore a minimized window",
+			native: fakeWindow{
+				bounds:      windowedFrame(),
+				isMinimised: true,
+			},
+		},
+	}
+	opens := map[string]func(*mainWindow){
+		"from the icon": (*mainWindow).show,
+		"from the Dock": (*mainWindow).reopen,
+	}
+	for _, tt := range tests {
+		for from, open := range opens {
+			t.Run(tt.name+" "+from, func(t *testing.T) {
+				native := tt.native
+				w := mainWindowIn(settings.New(openDatabase(t)), &native)
+				if tt.close {
+					w.close(t.Context())
+				}
+
+				open(w)
+
+				require.Equal(t, fakeWindow{
+					bounds:  windowedFrame(),
+					shown:   1,
+					focused: 1,
+				}, native)
+			})
+		}
+	}
+}
+
+func TestMainWindow_Reopen_ShouldNotCoverSettingsWithAnOpenWindow(t *testing.T) {
+	native := &fakeWindow{bounds: windowedFrame()}
+
+	mainWindowIn(settings.New(openDatabase(t)), native).reopen()
+
+	require.Equal(t, fakeWindow{bounds: windowedFrame()}, *native)
+}
+
+func TestMainWindow_ShouldIgnoreTheIconBeforeTheWindowExists(t *testing.T) {
+	w := newMainWindow(settings.New(openDatabase(t)), slog.New(slog.DiscardHandler))
+
+	require.NotPanics(t, w.show)
+	require.NotPanics(t, w.reopen)
 }

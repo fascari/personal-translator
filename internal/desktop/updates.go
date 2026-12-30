@@ -17,9 +17,7 @@ import (
 )
 
 const (
-	updateChangedEvent  = "update:changed"
-	updateCheckInterval = 24 * time.Hour
-	updateCheckPoll     = time.Hour
+	updateChangedEvent = "update:changed"
 
 	updateIdle       = "idle"
 	updateChecking   = "checking"
@@ -54,7 +52,7 @@ type (
 		Version     string
 		Installer   func() updateInstaller
 		Preferences settings.Store
-		FocusWindow func()
+		ShowWindow  func()
 		Now         func() time.Time
 		Logger      *slog.Logger
 		Changed     func()
@@ -64,7 +62,7 @@ type (
 		version     string
 		installer   func() updateInstaller
 		preferences settings.Store
-		focusWindow func()
+		showWindow  func()
 		now         func() time.Time
 		logger      *slog.Logger
 		changed     func()
@@ -86,7 +84,7 @@ func NewUpdatesService(ctx context.Context, opts UpdatesOptions) *UpdatesService
 		version:     opts.Version,
 		installer:   opts.Installer,
 		preferences: opts.Preferences,
-		focusWindow: opts.FocusWindow,
+		showWindow:  opts.ShowWindow,
 		now:         opts.Now,
 		logger:      opts.Logger,
 		changed:     opts.Changed,
@@ -139,7 +137,7 @@ func (s *UpdatesService) Install() {
 }
 
 func (s *UpdatesService) checkNow() {
-	s.focusWindow()
+	s.showWindow()
 	if !s.show(UpdateDTO{Status: updateChecking}) {
 		return
 	}
@@ -166,21 +164,8 @@ func (s *UpdatesService) checkNow() {
 }
 
 func (s *UpdatesService) checkPeriodically() {
-	// Polls the wall clock, because a ticker of a day stops while the Mac sleeps.
-	ticker := time.NewTicker(updateCheckPoll)
-	defer ticker.Stop()
-	var next time.Time
-	for {
-		if now := s.now().Round(0); !now.Before(next) {
-			next = now.Add(updateCheckInterval)
-			s.checkIfAllowed()
-		}
-		select {
-		case <-s.lifetime.Done():
-			return
-		case <-ticker.C:
-		}
-	}
+	s.checkIfAllowed()
+	everyDay(s.lifetime, s.now, s.checkIfAllowed)
 }
 
 // checkIfAllowed shows only a newer version, because nobody asked for this check.

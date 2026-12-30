@@ -418,6 +418,12 @@ func TestNewAppOptions_ShouldSaveTheWindowBeforeItQuits(t *testing.T) {
 	}, got)
 }
 
+func TestNewAppOptions_ShouldKeepRunningWithoutAWindow(t *testing.T) {
+	_, config, _ := composeWithOllama(t, "")
+
+	require.False(t, config.Mac.ApplicationShouldTerminateAfterLastWindowClosed)
+}
+
 func TestNewAppOptions_ShouldNeverGiveWailsADebugLog(t *testing.T) {
 	var logs bytes.Buffer
 	config, _, err := newAppOptions(t.Context(), Options{

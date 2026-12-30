@@ -64,11 +64,20 @@ func New(ctx context.Context, opts Options) (*application.App, error) {
 	if err := startUpdater(app.Updater, opts); err != nil {
 		return nil, err
 	}
-	actions := menuActions{openSettings: openSettings}
+	actions := menuActions{
+		openMain:     native.window.show,
+		openSettings: openSettings,
+	}
 	if opts.Version != "" {
 		actions.checkForUpdates = native.updates.checkNow
 	}
 	app.Menu.SetApplicationMenu(newMenu(actions))
+	addMenuBarIcon(app, opts.Version, actions)
+	// Cancels the event, because Wails would answer it by showing every hidden window.
+	app.Event.RegisterApplicationEventHook(events.Mac.ApplicationShouldHandleReopen, func(event *application.ApplicationEvent) {
+		event.Cancel()
+		native.window.reopen()
+	})
 	// Waits for the start, because Wails lists the screens only then.
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 		native.window.open(ctx, app)
@@ -86,7 +95,7 @@ func newAppOptions(ctx context.Context, opts Options, openSettings func()) (appl
 	preferences := settings.New(db)
 	profiles := profile.NewStore(db, time.Now)
 	entries := history.NewStore(db, time.Now, preferences)
-	deleteExpiredHistory(ctx, opts.Logger, entries, preferences)
+	cleanup := composeHistoryCleanup(ctx, opts.Logger, entries, preferences)
 	accounts := openai.NewAccounts(chatGPTRecords{store: connections}, chatGPTSecrets{Secrets: opts.Secrets})
 	session := openai.NewSession(openai.SessionOptions{Accounts: accounts})
 	chatgpt := composeSignIn(session, preferences)
@@ -133,9 +142,6 @@ func newAppOptions(ctx context.Context, opts Options, openSettings func()) (appl
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(opts.Assets),
 		},
-		Mac: application.MacOptions{
-			ApplicationShouldTerminateAfterLastWindowClosed: true,
-		},
 		ShouldQuit: func() bool {
 			native.window.save(ctx)
 			return true
@@ -145,6 +151,7 @@ func newAppOptions(ctx context.Context, opts Options, openSettings func()) (appl
 			chatgpt.Close()
 			session.Close()
 			native.updates.close()
+			cleanup.close()
 			if err := db.Close(); err != nil {
 				opts.Logger.Error("close the app database", "error", err)
 			}
@@ -206,6 +213,15 @@ func composeHistory(logger *slog.Logger, entries history.Store) *HistoryService 
 	})
 }
 
+func composeHistoryCleanup(ctx context.Context, logger *slog.Logger, entries history.Store, preferences settings.Store) *historyCleanup {
+	return startHistoryCleanup(ctx, historyCleanupOptions{
+		Entries:     entries,
+		Preferences: preferences,
+		Now:         time.Now,
+		Logger:      logger,
+	})
+}
+
 func composeFallbacks(logger *slog.Logger, preferences settings.Store) *FallbacksService {
 	return NewFallbacksService(FallbacksOptions{
 		Preferences: preferences,
@@ -222,7 +238,7 @@ func composeShell(ctx context.Context, opts Options, preferences settings.Store)
 			return application.Get().Updater
 		},
 		Preferences: preferences,
-		FocusWindow: window.focus,
+		ShowWindow:  window.show,
 		Now:         time.Now,
 		Logger:      opts.Logger,
 		Changed: func() {

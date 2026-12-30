@@ -28,6 +28,10 @@ Notarization needs a paid Apple Developer account, which this project doesn't ha
 shasum -a 256 ~/Downloads/PersonalTranslator-*.dmg
 ```
 
+## Menu bar
+
+The app stays in the menu bar while it runs. Closing the window only hides it, and your text stays there. Click the icon in the menu bar or the Dock to bring the window back. To quit, press Cmd+Q in the app, or right-click the menu bar icon and choose Quit Personal Translator.
+
 ## Updates
 
 When a new version is out, the app says so in its window. Click Update and Restart to install it, and your profiles, settings and history stay. You can also choose Check for Updates… in the app menu, or turn off the automatic check in Settings > General.

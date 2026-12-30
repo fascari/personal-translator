@@ -25,6 +25,11 @@ type (
 		IsFullscreen() bool
 		SetSize(width int, height int) application.Window
 		SetPosition(x int, y int)
+		Show() application.Window
+		Hide() application.Window
+		UnFullscreen()
+		IsMinimised() bool
+		UnMinimise()
 		Focus()
 	}
 
@@ -32,11 +37,13 @@ type (
 		preferences settings.Store
 		logger      *slog.Logger
 
-		resizing sync.Mutex
+		// Never taken on the main thread, because its holder waits for that thread.
+		changing sync.Mutex
 
-		mu      sync.Mutex
-		native  nativeWindow
-		sidebar int
+		mu       sync.Mutex
+		native   nativeWindow
+		sidebar  int
+		isHidden bool
 	}
 )
 
@@ -61,12 +68,12 @@ func (w *mainWindow) open(ctx context.Context, app *application.App) {
 	w.restore(ctx, window, areas)
 
 	// A hook and not a listener, because Wails destroys the window in a listener of this event.
-	window.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) {
-		w.save(ctx)
+	window.RegisterHook(events.Common.WindowClosing, func(event *application.WindowEvent) {
+		event.Cancel()
+		w.close(ctx)
 	})
-	// Quits here, because an open Settings window would keep the app running without its main window.
-	window.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) {
-		app.Quit()
+	window.OnWindowEvent(events.Mac.WindowDidExitFullScreen, func(*application.WindowEvent) {
+		w.finishClosing(ctx)
 	})
 }
 
@@ -106,20 +113,73 @@ func (w *mainWindow) save(ctx context.Context) {
 	}
 }
 
-func (w *mainWindow) focus() {
-	w.mu.Lock()
-	native := w.native
-	w.mu.Unlock()
-	if native != nil {
-		native.Focus()
+// close leaves full screen first and hides in finishClosing, because hiding at once would leave an empty Space.
+func (w *mainWindow) close(ctx context.Context) {
+	w.changing.Lock()
+	defer w.changing.Unlock()
+
+	native := w.markHidden(true)
+	if native == nil {
+		return
 	}
+	if native.IsFullscreen() {
+		native.UnFullscreen()
+		return
+	}
+	w.save(ctx)
+	native.Hide()
+}
+
+func (w *mainWindow) finishClosing(ctx context.Context) {
+	w.changing.Lock()
+	defer w.changing.Unlock()
+
+	w.mu.Lock()
+	native, isHidden := w.native, w.isHidden
+	w.mu.Unlock()
+	if native == nil || !isHidden {
+		return
+	}
+	w.save(ctx)
+	native.Hide()
+}
+
+func (w *mainWindow) show() {
+	w.changing.Lock()
+	defer w.changing.Unlock()
+
+	native := w.markHidden(false)
+	if native == nil {
+		return
+	}
+	native.UnMinimise()
+	// Focus alone is not enough, because Wails ignores the close button until Show clears its hidden flag.
+	native.Show()
+	native.Focus()
+}
+
+// reopen leaves an open window where it is, because it would cover the Settings window.
+func (w *mainWindow) reopen() {
+	w.mu.Lock()
+	native, isHidden := w.native, w.isHidden
+	w.mu.Unlock()
+	if native != nil && (isHidden || native.IsMinimised()) {
+		w.show()
+	}
+}
+
+func (w *mainWindow) markHidden(isHidden bool) nativeWindow {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.isHidden = isHidden
+	return w.native
 }
 
 // resizeForSidebar calls the window without mu, because those calls wait for the main thread,
 // which may itself be waiting for mu to save the frame.
 func (w *mainWindow) resizeForSidebar(width int) {
-	w.resizing.Lock()
-	defer w.resizing.Unlock()
+	w.changing.Lock()
+	defer w.changing.Unlock()
 
 	w.mu.Lock()
 	native := w.native

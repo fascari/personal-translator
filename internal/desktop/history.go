@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/fascari/personal-translator/internal/history"
-	"github.com/fascari/personal-translator/internal/settings"
 )
 
 type (
@@ -101,17 +100,6 @@ func (s *HistoryService) Clear(ctx context.Context) error {
 	}
 	s.changed()
 	return nil
-}
-
-func deleteExpiredHistory(ctx context.Context, logger *slog.Logger, entries history.Store, preferences settings.Store) {
-	saved, err := preferences.Preferences(ctx)
-	if err != nil {
-		logger.Error("read the history retention", "error", err)
-		return
-	}
-	if err := entries.DeleteExpired(ctx, history.Retention(saved.HistoryRetention)); err != nil {
-		logger.Error("delete expired history", "error", err)
-	}
 }
 
 func newHistoryEntryDTO(e history.Entry) HistoryEntryDTO {

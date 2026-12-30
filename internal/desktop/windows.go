@@ -21,7 +21,7 @@ func newSettingsOpener() func() {
 			window.Focus()
 			return
 		}
-		app.Window.NewWithOptions(application.WebviewWindowOptions{
+		window := app.Window.NewWithOptions(application.WebviewWindowOptions{
 			Name:      settingsWindow,
 			Title:     "Settings",
 			Width:     760,
@@ -31,6 +31,8 @@ func newSettingsOpener() func() {
 			URL:       "/#settings",
 			Mac:       nativeLook(),
 		})
+		// Otherwise it opens behind other apps, because the menu of the menu bar icon does not activate this one.
+		window.Focus()
 	}
 }
 
