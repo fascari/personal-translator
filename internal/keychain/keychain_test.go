@@ -3,7 +3,9 @@
 package keychain
 
 import (
+	"context"
 	"crypto/rand"
+	"os/exec"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -55,4 +57,16 @@ func TestStore_Delete_ShouldAcceptAnItemThatDoesNotExist(t *testing.T) {
 	store := newTestStore(t)
 
 	require.NoError(t, store.Delete("account-001"))
+}
+
+func TestStore_Delete_ShouldRemoveAnItemOfAnotherBuild(t *testing.T) {
+	const service = "com.fascari.personaltranslator.test-other-build"
+	t.Cleanup(func() {
+		left := exec.CommandContext(context.WithoutCancel(t.Context()), "/usr/bin/security", "delete-generic-password", "-s", service)
+		require.Error(t, left.Run(), "the item is still there")
+	})
+	add := exec.CommandContext(t.Context(), "/usr/bin/security", "add-generic-password", "-s", service, "-a", "CONN001", "-w", "throwaway")
+	require.NoError(t, add.Run())
+
+	require.NoError(t, New(service).Delete("CONN001"))
 }

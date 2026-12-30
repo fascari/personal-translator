@@ -53,6 +53,9 @@ func (s Store) Delete(account string) error {
 	if errors.Is(err, gokeychain.ErrorItemNotFound) {
 		return nil
 	}
+	if errors.Is(err, gokeychain.ErrorInvalidOwnerEdit) {
+		return s.deleteFromAnotherBuild(account)
+	}
 	return err
 }
 
