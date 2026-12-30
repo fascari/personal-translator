@@ -5,6 +5,7 @@ import type { HistoryApi, HistoryEntry } from "./history/api";
 import type { ModelList, ModelsApi } from "./models/api";
 import type { Profile, ProfileList, ProfilesApi } from "./profiles/api";
 import type { Settings, SettingsApi } from "./settings/api";
+import type { UpdatesApi } from "./updates/api";
 
 export const ana: Connection = {
   id: "CONN001",
@@ -29,6 +30,7 @@ export const savedSettings: Settings = {
   ollamaIsLocal: true,
   history: "off",
   historyRetention: "forever",
+  checksForUpdates: true,
 };
 
 export const twoModels: ModelList = {
@@ -160,7 +162,19 @@ export function fakeSettings(
     saveOllamaAddress: vi.fn(() => Promise.resolve(savedSettings)),
     saveHistory: vi.fn(() => Promise.resolve(savedSettings)),
     saveHistoryRetention: vi.fn(() => Promise.resolve(savedSettings)),
+    saveUpdateChecks: vi.fn(() => Promise.resolve(savedSettings)),
     open: vi.fn(() => Promise.resolve()),
+    onChange: vi.fn(() => () => undefined),
+    ...overrides,
+  };
+}
+
+export function fakeUpdates(overrides: Partial<UpdatesApi> = {}): UpdatesApi {
+  return {
+    state: vi.fn(() => Promise.resolve({ status: "idle" as const })),
+    install: vi.fn(() => Promise.resolve()),
+    dismiss: vi.fn(() => Promise.resolve()),
+    openDownloadPage: vi.fn(() => Promise.resolve()),
     onChange: vi.fn(() => () => undefined),
     ...overrides,
   };

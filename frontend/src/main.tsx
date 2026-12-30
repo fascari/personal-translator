@@ -9,6 +9,7 @@ import { wailsProfilesApi } from "./profiles/wails";
 import { SettingsView } from "./settings/SettingsView";
 import { wailsSettingsApi } from "./settings/wails";
 import { wailsTranslationApi } from "./translation/wails";
+import { wailsUpdatesApi } from "./updates/wails";
 import "./theme.css";
 
 const root = document.getElementById("root");
@@ -37,6 +38,7 @@ createRoot(root).render(
         profiles={wailsProfilesApi}
         settings={wailsSettingsApi}
         translation={wailsTranslationApi}
+        updates={wailsUpdatesApi}
       />
     )}
   </StrictMode>,

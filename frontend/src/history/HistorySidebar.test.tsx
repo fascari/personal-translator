@@ -9,12 +9,15 @@ import {
   fakeModels,
   fakeProfiles,
   fakeSettings,
+  fakeUpdates,
   savedEntry,
   savedSettings,
 } from "../fakeApis";
 import type { SettingsApi } from "../settings/api";
 import type { TranslationApi } from "../translation/api";
 import type { HistoryApi, HistoryQuery } from "./api";
+
+const updates = fakeUpdates();
 
 const newer = {
   ...savedEntry,
@@ -63,6 +66,7 @@ function renderApp({
 }: Overrides = {}) {
   render(
     <App
+      updates={updates}
       connections={fakeConnections({ list: () => Promise.resolve([ana]) })}
       history={history}
       models={fakeModels()}

@@ -8,6 +8,7 @@ const service = vi.hoisted(() => ({
   SaveOllamaAddress: vi.fn(),
   SaveHistory: vi.fn(),
   SaveHistoryRetention: vi.fn(),
+  SaveUpdateChecks: vi.fn(),
   Open: vi.fn(),
 }));
 
@@ -58,6 +59,15 @@ describe("wailsSettingsApi", () => {
     expect(service.SaveHistoryRetention).toHaveBeenCalledExactlyOnceWith(
       "7_days",
     );
+  });
+
+  it("should save the choice about updates in Go", async () => {
+    const off = { ...savedSettings, checksForUpdates: false };
+    service.SaveUpdateChecks.mockResolvedValue(off);
+
+    await expect(wailsSettingsApi.saveUpdateChecks(false)).resolves.toEqual(off);
+
+    expect(service.SaveUpdateChecks).toHaveBeenCalledExactlyOnceWith(false);
   });
 
   it("should open the Settings window", async () => {

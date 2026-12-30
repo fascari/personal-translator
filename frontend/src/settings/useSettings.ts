@@ -62,6 +62,13 @@ export function useSettings(api: SettingsApi) {
     [api],
   );
 
+  const saveUpdateChecks = useCallback(
+    async (isOn: boolean) => {
+      setSettings(await api.saveUpdateChecks(isOn));
+    },
+    [api],
+  );
+
   return {
     settings,
     hasFailed,
@@ -70,5 +77,6 @@ export function useSettings(api: SettingsApi) {
     saveOllamaAddress,
     saveHistory,
     saveHistoryRetention,
+    saveUpdateChecks,
   };
 }

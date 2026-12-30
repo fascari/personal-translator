@@ -36,6 +36,10 @@ export const wailsSettingsApi: SettingsApi = {
     return toSettings(await SettingsService.SaveHistoryRetention(retention));
   },
 
+  async saveUpdateChecks(isOn) {
+    return toSettings(await SettingsService.SaveUpdateChecks(isOn));
+  },
+
   async open() {
     await SettingsService.Open();
   },

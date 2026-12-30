@@ -22,6 +22,7 @@ import type { ProfilesApi } from "../profiles/api";
 import { ProfilesTab } from "../profiles/ProfilesTab";
 import { useProfileEditing } from "../profiles/useProfileEditing";
 import { secondaryButton } from "../translation/buttonStyles";
+import { UpdateSettings } from "../updates/UpdateSettings";
 import type { Settings, SettingsApi } from "./api";
 import { SavedField } from "./SavedField";
 import { useSettings } from "./useSettings";
@@ -96,6 +97,10 @@ export function SettingsView({
             settings={settings}
             saveHistory={saved.saveHistory}
             saveRetention={saved.saveHistoryRetention}
+          />
+          <UpdateSettings
+            isOn={settings.checksForUpdates}
+            onSave={saved.saveUpdateChecks}
           />
         </TabPanel>
         <TabPanel

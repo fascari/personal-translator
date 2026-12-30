@@ -33,6 +33,8 @@ import { tones } from "./translation/options";
 import { TranslationView } from "./translation/TranslationView";
 import type { TranslationHandle } from "./translation/TranslationView";
 import { useComposer } from "./translation/useComposer";
+import type { UpdatesApi } from "./updates/api";
+import { UpdateNotice } from "./updates/UpdateNotice";
 
 // The width of the sidebar, w-70.
 const sidebarWidth = 280;
@@ -44,6 +46,7 @@ interface AppProps {
   profiles: ProfilesApi;
   settings: SettingsApi;
   translation: TranslationApi;
+  updates: UpdatesApi;
 }
 
 export function App({
@@ -53,6 +56,7 @@ export function App({
   profiles,
   settings,
   translation,
+  updates,
 }: AppProps) {
   const state = useConnections(connections);
   const { settings: saved, saveHistory } = useSettings(settings);
@@ -182,6 +186,7 @@ export function App({
             />
           </div>
         </header>
+        <UpdateNotice api={updates} />
         {isChoosing && <ProviderChoice state={state} />}
         {/* Hidden and not removed, so the text survives a change of provider. */}
         <div

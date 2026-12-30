@@ -10,6 +10,7 @@ import {
   fakeModels,
   fakeProfiles,
   fakeSettings,
+  fakeUpdates,
   neutral,
   savedEntry,
   savedSettings,
@@ -17,6 +18,8 @@ import {
 import type { Profile, ProfilesApi } from "../profiles/api";
 import type { TranslationApi } from "../translation/api";
 import type { HistoryApi } from "./api";
+
+const updates = fakeUpdates();
 
 const portuguese = {
   ...savedEntry,
@@ -52,6 +55,7 @@ function renderApp({
 }: Overrides = {}) {
   render(
     <App
+      updates={updates}
       connections={fakeConnections({ list: () => Promise.resolve([ana]) })}
       history={fakeHistory({
         list: () => Promise.resolve({ entries: [entry], hasMore: false }),

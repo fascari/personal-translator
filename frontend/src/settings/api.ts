@@ -22,6 +22,7 @@ export interface Settings {
   ollamaIsLocal: boolean;
   history: HistoryChoice;
   historyRetention: Retention;
+  checksForUpdates: boolean;
 }
 
 export interface SettingsApi {
@@ -30,6 +31,7 @@ export interface SettingsApi {
   saveOllamaAddress(address: string): Promise<Settings>;
   saveHistory(isOn: boolean): Promise<Settings>;
   saveHistoryRetention(retention: Retention): Promise<Settings>;
+  saveUpdateChecks(isOn: boolean): Promise<Settings>;
   open(): Promise<void>;
   onChange(listener: () => void): () => void;
 }
