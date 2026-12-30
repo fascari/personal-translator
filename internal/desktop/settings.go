@@ -24,6 +24,8 @@ type (
 
 		History          string `json:"history"`
 		HistoryRetention string `json:"historyRetention"`
+
+		ChecksForUpdates bool `json:"checksForUpdates"`
 	}
 
 	SettingsOptions struct {
@@ -78,6 +80,8 @@ func (s *SettingsService) Load(ctx context.Context) (SettingsDTO, error) {
 
 		History:          cmp.Or(string(preferences.History), historyNotAsked),
 		HistoryRetention: cmp.Or(preferences.HistoryRetention, string(history.Forever)),
+
+		ChecksForUpdates: !preferences.SkipsUpdateChecks,
 	}, nil
 }
 
@@ -130,6 +134,15 @@ func (s *SettingsService) SaveHistoryRetention(ctx context.Context, retention st
 	if err := s.preferences.SaveHistoryRetention(ctx, retention); err != nil {
 		s.logger.Error("save the history retention", "error", err)
 		return SettingsDTO{}, message
+	}
+	s.changed()
+	return s.Load(ctx)
+}
+
+func (s *SettingsService) SaveUpdateChecks(ctx context.Context, isOn bool) (SettingsDTO, error) {
+	if err := s.preferences.SaveUpdateChecks(ctx, isOn); err != nil {
+		s.logger.Error("save the update checks", "error", err)
+		return SettingsDTO{}, userMessage("This choice could not be saved. Try again.")
 	}
 	s.changed()
 	return s.Load(ctx)

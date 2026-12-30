@@ -1,0 +1,32 @@
+{
+  "tag_name": "v0.2.0",
+  "name": "0.2.0",
+  "body": "Notes",
+  "draft": false,
+  "prerelease": false,
+  "published_at": "2026-12-29T12:00:00Z",
+  "html_url": "https://example.com/releases/v0.2.0",
+  "assets": [
+    {
+      "id": 1,
+      "name": "PersonalTranslator-0.2.0.dmg",
+      "content_type": "application/octet-stream",
+      "size": 3,
+      "url": "SERVER/assets/dmg"
+    },
+    {
+      "id": 2,
+      "name": "SHA256SUMS",
+      "content_type": "text/plain",
+      "size": 100,
+      "url": "SERVER/assets/sums"
+    },
+    {
+      "id": 3,
+      "name": "PersonalTranslator-0.2.0.zip",
+      "content_type": "application/zip",
+      "size": 11,
+      "url": "SERVER/assets/zip"
+    }
+  ]
+}

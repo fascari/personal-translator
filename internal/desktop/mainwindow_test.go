@@ -18,6 +18,7 @@ type (
 
 		bounds       application.Rect
 		isFullscreen bool
+		focused      int
 	}
 )
 
@@ -42,6 +43,10 @@ func (f *fakeWindow) SetSize(width int, height int) application.Window {
 func (f *fakeWindow) SetPosition(x int, y int) {
 	f.bounds.X = x
 	f.bounds.Y = y
+}
+
+func (f *fakeWindow) Focus() {
+	f.focused++
 }
 
 func mainWindowIn(preferences settings.Store, native *fakeWindow) *mainWindow {

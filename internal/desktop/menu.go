@@ -2,23 +2,36 @@ package desktop
 
 import "github.com/wailsapp/wails/v3/pkg/application"
 
+type (
+	menuActions struct {
+		openSettings func()
+		// Nil in a build without a version, because nothing tells it which release is newer.
+		checkForUpdates func()
+	}
+)
+
 // newMenu includes the Edit role, because macOS routes Cmd+C, Cmd+V and Cmd+Z
 // through the menu and the webview gets none of them otherwise.
-func newMenu(openSettings func()) *application.Menu {
+func newMenu(actions menuActions) *application.Menu {
 	menu := application.NewMenu()
-	addAppMenu(menu, openSettings)
+	addAppMenu(menu, actions)
 	menu.AddRole(application.EditMenu)
 	menu.AddRole(application.WindowMenu)
 	return menu
 }
 
-// addAppMenu repeats the AppMenu role of Wails, because that role has no place for Settings.
-func addAppMenu(menu *application.Menu, openSettings func()) {
+// addAppMenu repeats the AppMenu role of Wails, because that role has no place for Settings or updates.
+func addAppMenu(menu *application.Menu, actions menuActions) {
 	app := menu.AddSubmenu(appName)
 	app.AddRole(application.About)
+	if actions.checkForUpdates != nil {
+		app.Add("Check for Updates…").OnClick(func(*application.Context) {
+			actions.checkForUpdates()
+		})
+	}
 	app.AddSeparator()
 	app.Add("Settings…").SetAccelerator("CmdOrCtrl+,").OnClick(func(*application.Context) {
-		openSettings()
+		actions.openSettings()
 	})
 	app.AddSeparator()
 	app.AddRole(application.ServicesMenu)

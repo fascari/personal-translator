@@ -36,6 +36,8 @@ func TestSettingsService_SaveDisplayName_ShouldReturnToTheMacNameWhenCleared(t *
 
 		History:          "not_asked",
 		HistoryRetention: "forever",
+
+		ChecksForUpdates: true,
 	}
 	require.Equal(t, want, named)
 	want.DisplayName = "Ana Souza"
@@ -58,6 +60,8 @@ func TestSettingsService_SaveOllamaAddress_ShouldSayWhereTextGoes(t *testing.T) 
 
 				History:          "not_asked",
 				HistoryRetention: "forever",
+
+				ChecksForUpdates: true,
 			},
 		},
 		{
@@ -70,6 +74,8 @@ func TestSettingsService_SaveOllamaAddress_ShouldSayWhereTextGoes(t *testing.T) 
 
 				History:          "not_asked",
 				HistoryRetention: "forever",
+
+				ChecksForUpdates: true,
 			},
 		},
 	}
@@ -112,6 +118,8 @@ func TestSettingsService_Load_ShouldOpenWithAnUnusableAddress(t *testing.T) {
 		DisplayName:      "Ana Souza",
 		History:          "not_asked",
 		HistoryRetention: "forever",
+
+		ChecksForUpdates: true,
 	}, got)
 }
 
@@ -128,11 +136,13 @@ func TestSettingsService_ShouldReportAWriteThatFailed(t *testing.T) {
 	_, addressErr := svc.SaveOllamaAddress(t.Context(), "127.0.0.1:5000")
 	_, historyErr := svc.SaveHistory(t.Context(), true)
 	_, retentionErr := svc.SaveHistoryRetention(t.Context(), "7_days")
+	_, updatesErr := svc.SaveUpdateChecks(t.Context(), false)
 
 	require.EqualError(t, nameErr, "Your name could not be saved. Try again.")
 	require.EqualError(t, addressErr, "The address could not be saved. Try again.")
 	require.EqualError(t, historyErr, "This choice could not be saved. Try again.")
 	require.EqualError(t, retentionErr, "This choice could not be saved. Try again.")
+	require.EqualError(t, updatesErr, "This choice could not be saved. Try again.")
 	require.Zero(t, changes)
 }
 
@@ -146,6 +156,8 @@ func TestSettingsService_ShouldKeepTheHistoryChoices(t *testing.T) {
 
 		History:          "on",
 		HistoryRetention: "forever",
+
+		ChecksForUpdates: true,
 	}
 
 	on, err := svc.SaveHistory(t.Context(), true)
@@ -168,6 +180,24 @@ func TestSettingsService_ShouldKeepTheHistoryChoices(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, want, loaded)
 	require.Equal(t, 3, changes)
+}
+
+func TestSettingsService_SaveUpdateChecks_ShouldKeepTheChoice(t *testing.T) {
+	var changes int
+	svc := settingsServiceFor(ollamaAt(t, ""), &changes)
+	before, err := svc.Load(t.Context())
+	require.NoError(t, err)
+
+	saved, err := svc.SaveUpdateChecks(t.Context(), false)
+	require.NoError(t, err)
+	loaded, err := svc.Load(t.Context())
+
+	require.NoError(t, err)
+	want := before
+	want.ChecksForUpdates = false
+	require.Equal(t, want, saved)
+	require.Equal(t, want, loaded)
+	require.Equal(t, 1, changes)
 }
 
 func TestSettingsService_Open_ShouldOpenTheWindow(t *testing.T) {

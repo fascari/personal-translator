@@ -7,9 +7,13 @@ const (
 	activeProfileKey  = "active_profile"
 	historyKey        = "history"
 	retentionKey      = "history_retention"
+	updateChecksKey   = "update_checks"
 
 	HistoryOn  HistoryChoice = "on"
 	HistoryOff HistoryChoice = "off"
+
+	updateChecksOn  = "on"
+	updateChecksOff = "off"
 )
 
 type (
@@ -23,5 +27,7 @@ type (
 
 		History          HistoryChoice
 		HistoryRetention string
+
+		SkipsUpdateChecks bool
 	}
 )

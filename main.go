@@ -21,6 +21,8 @@ const (
 var (
 	//go:embed all:frontend/dist
 	assets embed.FS
+
+	version string
 )
 
 func main() {
@@ -49,6 +51,8 @@ func main() {
 
 		UserName:   userName,
 		OllamaHost: os.Getenv("OLLAMA_HOST"),
+
+		Version: version,
 	})
 	if err != nil {
 		logger.Error("build application", "error", err)

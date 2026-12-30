@@ -11,6 +11,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
+	"github.com/wailsapp/wails/v3/pkg/updater"
 
 	"github.com/fascari/personal-translator/internal/connection"
 	"github.com/fascari/personal-translator/internal/database"
@@ -19,6 +20,7 @@ import (
 	"github.com/fascari/personal-translator/internal/profile"
 	"github.com/fascari/personal-translator/internal/settings"
 	"github.com/fascari/personal-translator/internal/translate"
+	"github.com/fascari/personal-translator/internal/update"
 )
 
 const (
@@ -37,29 +39,47 @@ type (
 
 		UserName   string
 		OllamaHost string
+
+		Version      string
+		UpdateServer string
+	}
+
+	shell struct {
+		window  *mainWindow
+		updates *UpdatesService
 	}
 )
 
 func New(ctx context.Context, opts Options) (*application.App, error) {
+	// Goes first, because the process that swaps an update must not open the database.
+	updater.HandleHelperMode()
+
 	openSettings := newSettingsOpener()
-	appOptions, window, err := newAppOptions(ctx, opts, openSettings)
+	appOptions, native, err := newAppOptions(ctx, opts, openSettings)
 	if err != nil {
 		return nil, err
 	}
 
 	app := application.New(appOptions)
-	app.Menu.SetApplicationMenu(newMenu(openSettings))
+	if err := startUpdater(app.Updater, opts); err != nil {
+		return nil, err
+	}
+	actions := menuActions{openSettings: openSettings}
+	if opts.Version != "" {
+		actions.checkForUpdates = native.updates.checkNow
+	}
+	app.Menu.SetApplicationMenu(newMenu(actions))
 	// Waits for the start, because Wails lists the screens only then.
 	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
-		window.open(ctx, app)
+		native.window.open(ctx, app)
 	})
 	return app, nil
 }
 
-func newAppOptions(ctx context.Context, opts Options, openSettings func()) (application.Options, *mainWindow, error) {
+func newAppOptions(ctx context.Context, opts Options, openSettings func()) (application.Options, shell, error) {
 	db, err := database.Open(ctx, filepath.Join(opts.DataDir, databaseFile))
 	if err != nil {
-		return application.Options{}, nil, fmt.Errorf("opening the app database: %w", err)
+		return application.Options{}, shell{}, fmt.Errorf("opening the app database: %w", err)
 	}
 
 	connections := connection.NewStore(db, time.Now)
@@ -67,21 +87,17 @@ func newAppOptions(ctx context.Context, opts Options, openSettings func()) (appl
 	profiles := profile.NewStore(db, time.Now)
 	entries := history.NewStore(db, time.Now, preferences)
 	deleteExpiredHistory(ctx, opts.Logger, entries, preferences)
-	accounts := openai.NewAccounts(
-		chatGPTRecords{store: connections},
-		chatGPTSecrets{Secrets: opts.Secrets},
-	)
+	accounts := openai.NewAccounts(chatGPTRecords{store: connections}, chatGPTSecrets{Secrets: opts.Secrets})
 	session := openai.NewSession(openai.SessionOptions{Accounts: accounts})
 	chatgpt := composeSignIn(session, preferences)
 
-	isDevelopment := newDevelopmentCheck()
 	access := ollamaAccess{
 		preferences:    preferences,
 		connections:    connections,
 		defaultAddress: opts.OllamaHost,
 	}
 	responses := openai.NewResponses(openai.ResponsesOptions{Session: session})
-	window := newMainWindow(preferences, opts.Logger)
+	native := composeShell(ctx, opts, preferences)
 
 	return application.Options{
 		Name:        appName,
@@ -95,7 +111,7 @@ func newAppOptions(ctx context.Context, opts Options, openSettings func()) (appl
 				Ollama:        access,
 				Choice:        preferences,
 				Logger:        opts.Logger,
-				IsDevelopment: isDevelopment,
+				IsDevelopment: newDevelopmentCheck(),
 				Changed:       emitStateChanged,
 			})),
 			application.NewService(NewTranslationsService(TranslationsOptions{
@@ -104,14 +120,15 @@ func newAppOptions(ctx context.Context, opts Options, openSettings func()) (appl
 				History:       entries,
 				Emit:          emitTranslationDelta,
 				Logger:        opts.Logger,
-				IsDevelopment: isDevelopment,
+				IsDevelopment: newDevelopmentCheck(),
 			})),
 			application.NewService(composeModels(opts.Logger, responses, access)),
 		}, append(newLocalServices(opts, access, openSettings),
 			application.NewService(composeProfiles(opts.Logger, profiles, preferences)),
 			application.NewService(composeHistory(opts.Logger, entries)),
 			application.NewService(composeFallbacks(opts.Logger, preferences)),
-			application.NewService(NewWindowService(window)),
+			application.NewService(NewWindowService(native.window)),
+			application.NewService(native.updates),
 		)...),
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(opts.Assets),
@@ -120,18 +137,19 @@ func newAppOptions(ctx context.Context, opts Options, openSettings func()) (appl
 			ApplicationShouldTerminateAfterLastWindowClosed: true,
 		},
 		ShouldQuit: func() bool {
-			window.save(ctx)
+			native.window.save(ctx)
 			return true
 		},
 		OnShutdown: func() {
 			// Wails does not cancel bound calls on quit, so a sign-in or a refresh could still be saving.
 			chatgpt.Close()
 			session.Close()
+			native.updates.close()
 			if err := db.Close(); err != nil {
 				opts.Logger.Error("close the app database", "error", err)
 			}
 		},
-	}, window, nil
+	}, native, nil
 }
 
 func composeSignIn(session *openai.Session, preferences settings.Store) *openai.Auth {
@@ -194,6 +212,46 @@ func composeFallbacks(logger *slog.Logger, preferences settings.Store) *Fallback
 		Logger:      logger,
 		Changed:     emitStateChanged,
 	})
+}
+
+func composeShell(ctx context.Context, opts Options, preferences settings.Store) shell {
+	window := newMainWindow(preferences, opts.Logger)
+	updates := NewUpdatesService(ctx, UpdatesOptions{
+		Version: opts.Version,
+		Installer: func() updateInstaller {
+			return application.Get().Updater
+		},
+		Preferences: preferences,
+		FocusWindow: window.focus,
+		Now:         time.Now,
+		Logger:      opts.Logger,
+		Changed: func() {
+			application.Get().Event.Emit(updateChangedEvent)
+		},
+	})
+	return shell{
+		window:  window,
+		updates: updates,
+	}
+}
+
+func startUpdater(target *updater.Updater, opts Options) error {
+	if opts.Version == "" {
+		return nil
+	}
+	source, err := update.New(opts.UpdateServer)
+	if err != nil {
+		return fmt.Errorf("creating the update source: %w", err)
+	}
+	err = target.Init(updater.Config{
+		CurrentVersion: opts.Version,
+		Providers:      []updater.Provider{source},
+		Window:         updater.WindowNone,
+	})
+	if err != nil {
+		return fmt.Errorf("starting the updater for version %s: %w", opts.Version, err)
+	}
+	return nil
 }
 
 func newLocalServices(opts Options, access ollamaAccess, openSettings func()) []application.Service {

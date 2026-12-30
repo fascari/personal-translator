@@ -32,6 +32,7 @@ func TestStore_Preferences_ShouldKeepEachChoice(t *testing.T) {
 	require.NoError(t, store.SaveActiveProvider(t.Context(), "ollama"))
 	require.NoError(t, store.SaveHistoryChoice(t.Context(), HistoryOff))
 	require.NoError(t, store.SaveHistoryRetention(t.Context(), "30_days"))
+	require.NoError(t, store.SaveUpdateChecks(t.Context(), false))
 
 	got, err := store.Preferences(t.Context())
 	require.NoError(t, err)
@@ -42,7 +43,20 @@ func TestStore_Preferences_ShouldKeepEachChoice(t *testing.T) {
 
 		History:          HistoryOff,
 		HistoryRetention: "30_days",
+
+		SkipsUpdateChecks: true,
 	}, got)
+}
+
+func TestStore_SaveUpdateChecks_ShouldTurnThemOnAgain(t *testing.T) {
+	store := openStore(t)
+	require.NoError(t, store.SaveUpdateChecks(t.Context(), false))
+
+	require.NoError(t, store.SaveUpdateChecks(t.Context(), true))
+	got, err := store.Preferences(t.Context())
+
+	require.NoError(t, err)
+	require.Equal(t, Preferences{}, got)
 }
 
 func TestStore_SavesHistory_ShouldStayOffUntilTurnedOn(t *testing.T) {

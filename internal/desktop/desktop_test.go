@@ -2,11 +2,14 @@ package desktop
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"sync/atomic"
 	"testing"
@@ -15,6 +18,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/updater"
 
 	"github.com/fascari/personal-translator/internal/database"
 	"github.com/fascari/personal-translator/internal/history"
@@ -35,10 +39,10 @@ func composeWithOllama(t *testing.T, address string) (*application.App, applicat
 	app, err := New(t.Context(), opts)
 	require.NoError(t, err)
 	opts.DataDir = t.TempDir()
-	config, window, err := newAppOptions(t.Context(), opts, func() {})
+	config, native, err := newAppOptions(t.Context(), opts, func() {})
 	require.NoError(t, err)
 	t.Cleanup(config.OnShutdown)
-	return app, config, window
+	return app, config, native.window
 }
 
 func TestNew_ShouldInstallEditMenuForClipboardAndUndo(t *testing.T) {
@@ -94,10 +98,82 @@ func TestNewMenu_ShouldOpenSettingsWithItsShortcut(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	item := newMenu(func() {}).FindByLabel("Settings…")
+	item := newMenu(menuActions{openSettings: func() {}}).FindByLabel("Settings…")
 
 	require.NotNil(t, item)
 	require.Equal(t, "Cmd+,", item.GetAccelerator())
+}
+
+func TestNew_ShouldOfferUpdatesOnlyInARelease(t *testing.T) {
+	compose := func(version string) *application.App {
+		app, err := New(t.Context(), Options{
+			Assets:  fstest.MapFS{},
+			Logger:  slog.New(slog.DiscardHandler),
+			DataDir: t.TempDir(),
+			Secrets: keychaintest.NewMemory(),
+			Version: version,
+		})
+		require.NoError(t, err)
+		return app
+	}
+	app := compose("")
+	require.Nil(t, app.Menu.GetApplicationMenu().FindByLabel("Check for Updates…"))
+	require.Equal(t, updater.StateUnconfigured, app.Updater.State())
+	original := app.Updater
+	t.Cleanup(func() {
+		app.Updater = original
+	})
+	app.Updater = updater.New(updaterHost{})
+
+	compose(runningVersion)
+
+	require.NotNil(t, app.Menu.GetApplicationMenu().FindByLabel("Check for Updates…"))
+	require.Equal(t, runningVersion, app.Updater.CurrentVersion())
+}
+
+func TestNew_ShouldNotOpenTheDatabaseInTheProcessThatSwapsTheApp(t *testing.T) {
+	const dirVariable = "HELPER_TEST_DATA_DIR"
+	if dir := os.Getenv(dirVariable); dir != "" {
+		_, err := New(t.Context(), Options{
+			Assets:  fstest.MapFS{},
+			Logger:  slog.New(slog.DiscardHandler),
+			DataDir: dir,
+			Secrets: keychaintest.NewMemory(),
+		})
+		require.NoError(t, err)
+		return
+	}
+	dir := t.TempDir()
+	helper := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^"+t.Name()+"$")
+	helper.Env = append(os.Environ(), dirVariable+"="+dir, "WAILS_UPDATER_HELPER=1")
+
+	err := helper.Run()
+
+	var exit *exec.ExitError
+	require.ErrorAs(t, err, &exit)
+	require.Equal(t, 2, exit.ExitCode())
+	require.NoFileExists(t, filepath.Join(dir, databaseFile))
+}
+
+func TestNewAppOptions_ShouldRunTheUpdatesUntilShutdown(t *testing.T) {
+	app, config, _ := composeWithOllama(t, "")
+	updates, ok := config.Services[9].Instance().(*UpdatesService)
+	require.True(t, ok)
+	changed := make(chan struct{}, 1)
+	t.Cleanup(app.Event.On("update:changed", func(*application.CustomEvent) {
+		changed <- struct{}{}
+	}))
+
+	updates.Dismiss()
+	select {
+	case <-changed:
+	case <-time.After(5 * time.Second):
+		require.Fail(t, "the window was not told")
+	}
+	require.NoError(t, updates.lifetime.Err())
+	config.OnShutdown()
+
+	require.ErrorIs(t, updates.lifetime.Err(), context.Canceled)
 }
 
 func TestNewAppOptions_ShouldStartWithNoProviderChosen(t *testing.T) {
@@ -128,6 +204,8 @@ func TestNewAppOptions_ShouldStartWithNoProviderChosen(t *testing.T) {
 
 		History:          "not_asked",
 		HistoryRetention: "forever",
+
+		ChecksForUpdates: true,
 	}, loaded)
 }
 

@@ -66,6 +66,8 @@ func (s Store) Preferences(ctx context.Context) (preferences Preferences, err er
 
 		History:          HistoryChoice(values[historyKey]),
 		HistoryRetention: values[retentionKey],
+
+		SkipsUpdateChecks: values[updateChecksKey] == updateChecksOff,
 	}, rows.Err()
 }
 
@@ -91,6 +93,14 @@ func (s Store) SaveHistoryChoice(ctx context.Context, choice HistoryChoice) erro
 
 func (s Store) SaveHistoryRetention(ctx context.Context, retention string) error {
 	return s.save(ctx, retentionKey, retention)
+}
+
+func (s Store) SaveUpdateChecks(ctx context.Context, isOn bool) error {
+	choice := updateChecksOff
+	if isOn {
+		choice = updateChecksOn
+	}
+	return s.save(ctx, updateChecksKey, choice)
 }
 
 func (s Store) SavesHistory(ctx context.Context) (bool, error) {

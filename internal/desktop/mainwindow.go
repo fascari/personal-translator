@@ -25,6 +25,7 @@ type (
 		IsFullscreen() bool
 		SetSize(width int, height int) application.Window
 		SetPosition(x int, y int)
+		Focus()
 	}
 
 	mainWindow struct {
@@ -102,6 +103,15 @@ func (w *mainWindow) save(ctx context.Context) {
 	frame.Width = max(frame.Width-sidebar, minWidth)
 	if err := w.preferences.SaveWindowFrame(ctx, settings.WindowFrame(frame)); err != nil {
 		w.logger.Error("save the window frame", "error", err)
+	}
+}
+
+func (w *mainWindow) focus() {
+	w.mu.Lock()
+	native := w.native
+	w.mu.Unlock()
+	if native != nil {
+		native.Focus()
 	}
 }
 
